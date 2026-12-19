@@ -24,5 +24,8 @@
   },
   "devDependencies": {
     "concurrently": "^9.1.2"
+  },
+  "overrides": {
+    "effect": "^3.22.6"
   }
 }
