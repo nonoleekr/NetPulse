@@ -10,7 +10,8 @@
     "lint": "tsc --noEmit -p tsconfig.json",
     "db:generate": "prisma generate",
     "db:deploy": "prisma migrate deploy",
-    "db:migrate": "prisma migrate dev --name init"
+    "db:check": "prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code",
+    "db:migrate": "prisma migrate dev"
   },
   "dependencies": {
     "@netpulse/contracts": "*",

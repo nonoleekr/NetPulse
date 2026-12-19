@@ -263,11 +263,11 @@ The application ignores this override in production and test-target validation r
 
 ### Initialize SQLite
 
-Generate the Prisma client and apply the initial migration:
+Generate the Prisma client and apply the committed migrations:
 
 ```powershell
 npm run db:generate
-npm run db:migrate
+npm run db:deploy
 ```
 
 `npm ci` is preferred for a clean checkout and is used by CI. Do not use
@@ -330,7 +330,8 @@ docker compose ps
 docker compose logs -f api
 ```
 
-Open <http://localhost:8080>. The API is not published directly; Nginx proxies
+Open <http://localhost:8080>. The port is published on `127.0.0.1` only, because
+the general API has no authentication. The API is not published directly; Nginx proxies
 the dashboard's REST and WebSocket requests. SQLite is stored in the named
 `netpulse-data` volume and migrations run non-destructively when the API starts.
 Use `docker compose restart` to test recovery and `docker compose down` to stop
