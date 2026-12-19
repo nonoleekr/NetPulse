@@ -12,6 +12,7 @@ import { logger } from "./logger.js";
 import { dispatchAgentProbe } from "./agents.js";
 
 const timers = new Map<string, NodeJS.Timeout>();
+const schedules = new Map<string, symbol>();
 const active = new Set<string>();
 let retentionTimer: NodeJS.Timeout | undefined;
 
@@ -34,21 +35,14 @@ export async function runProbe(
   probe: (target: ProbeTarget, timeoutMs: number) => Promise<ProbeResult> = executeProbe,
 ) {
   if (active.has(monitorId)) return null;
-  const monitor = await prisma.monitor.findUnique({ where: { id: monitorId } });
-  if (!monitor || !monitor.enabled) return null;
-
-  if (monitor.agentId) {
-    active.add(monitorId);
-    try {
-      return await dispatchAgentProbe(monitor);
-    } finally {
-      active.delete(monitorId);
-    }
-  }
-
+  // Reserve the slot before the first await so overlapping calls cannot both probe.
   active.add(monitorId);
-  const startedAt = new Date();
   try {
+    const monitor = await prisma.monitor.findUnique({ where: { id: monitorId } });
+    if (!monitor || !monitor.enabled) return null;
+    if (monitor.agentId) return await dispatchAgentProbe(monitor);
+
+    const startedAt = new Date();
     const result = await probe({
       kind: (monitor.kind || "HTTP") as ProbeTarget["kind"],
       url: monitor.url,
@@ -89,14 +83,23 @@ export async function runProbe(
 
 export async function scheduleMonitor(monitorId: string) {
   clearSchedule(monitorId);
-  await runProbe(monitorId);
-  const monitor = await prisma.monitor.findUnique({ where: { id: monitorId } });
-  if (!monitor?.enabled) return;
-  const timer = setInterval(() => void runProbeSafely(monitorId), monitor.intervalSeconds * 1000);
-  timers.set(monitorId, timer);
+  // Only the latest request may start an interval. Clearing or replacing the
+  // schedule during the awaits below makes this request stale.
+  const schedule = Symbol(monitorId);
+  schedules.set(monitorId, schedule);
+  try {
+    await runProbe(monitorId);
+    const monitor = await prisma.monitor.findUnique({ where: { id: monitorId } });
+    if (!monitor?.enabled || schedules.get(monitorId) !== schedule) return;
+    const timer = setInterval(() => void runProbeSafely(monitorId), monitor.intervalSeconds * 1000);
+    timers.set(monitorId, timer);
+  } finally {
+    if (schedules.get(monitorId) === schedule) schedules.delete(monitorId);
+  }
 }
 
 export function clearSchedule(monitorId: string) {
+  schedules.delete(monitorId);
   const timer = timers.get(monitorId);
   if (timer) clearInterval(timer);
   timers.delete(monitorId);
@@ -110,6 +113,7 @@ export async function startScheduler() {
 }
 
 export function stopScheduler() {
+  schedules.clear();
   for (const monitorId of timers.keys()) clearSchedule(monitorId);
   if (retentionTimer) clearInterval(retentionTimer);
   retentionTimer = undefined;
