@@ -31,7 +31,7 @@ function closeProcess(child: ChildProcess) {
 
 export async function diagnoseRoute(
   hostname: string,
-  options: { maxHops: number; timeoutMs: number; signal?: AbortSignal; platform?: string } ,
+  options: { address: string; maxHops: number; timeoutMs: number; signal?: AbortSignal; platform?: string } ,
   spawnProcess = spawn,
 ): Promise<{ result: RouteDiagnosticResult; durationMs: number }> {
   const started = performance.now();
@@ -40,7 +40,7 @@ export async function diagnoseRoute(
   if (platform !== "win32" && platform !== "linux" && platform !== "darwin") {
     throw new Error("Route diagnostic unsupported on this platform");
   }
-  const child = spawnProcess(selected.command, selected.args(hostname, options.maxHops, options.timeoutMs), { shell: false, windowsHide: true });
+  const child = spawnProcess(selected.command, selected.args(options.address, options.maxHops, options.timeoutMs), { shell: false, windowsHide: true });
   let output = "";
   let bytes = 0;
   let outputLimitExceeded = false;
@@ -67,7 +67,7 @@ export async function diagnoseRoute(
         else if (code !== 0 && !output) reject(new Error("Route diagnostic failed"));
         else {
           const hops = parseHops(output);
-          resolve({ kind: "ROUTE", hostname, platform, command: selected.command as "tracert" | "traceroute", hops, reachedDestination: hops.some((hop) => hop.address === hostname) });
+          resolve({ kind: "ROUTE", hostname, platform, command: selected.command as "tracert" | "traceroute", hops, reachedDestination: hops.some((hop) => hop.address === options.address) });
         }
       });
     });

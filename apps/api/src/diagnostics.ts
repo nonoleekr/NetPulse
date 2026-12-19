@@ -66,10 +66,10 @@ export async function runDiagnostic(
         const dnsLookupMs = Math.max(0, Math.round(performance.now() - validationStarted));
         execution = await diagnoseTls(target, dnsLookupMs, Math.max(1, config.diagnosticTimeoutMs - dnsLookupMs), { signal });
       } else {
-        await validateHost(hostname);
+        const [{ address }] = await validateHost(hostname);
         execution = kind === "DNS"
           ? await diagnoseDns(hostname, config.diagnosticTimeoutMs, { signal })
-          : await diagnoseRoute(hostname, { maxHops: config.diagnosticMaxHops, timeoutMs: config.diagnosticTimeoutMs, signal });
+          : await diagnoseRoute(hostname, { address, maxHops: config.diagnosticMaxHops, timeoutMs: config.diagnosticTimeoutMs, signal });
       }
       const completedAt = new Date();
       const updated = await prisma.diagnosticRun.update({

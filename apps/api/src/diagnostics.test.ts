@@ -4,7 +4,12 @@ const mocks = vi.hoisted(() => ({
   findUnique: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
+  validateHost: vi.fn(),
+  diagnoseRoute: vi.fn(),
 }));
+
+vi.mock("./target.js", () => ({ validateHost: mocks.validateHost, validateHttpTarget: vi.fn() }));
+vi.mock("./route-diagnostic.js", () => ({ diagnoseRoute: mocks.diagnoseRoute }));
 
 vi.mock("./db.js", () => ({
   prisma: {
@@ -42,5 +47,19 @@ describe("diagnostic orchestration", () => {
 
     mocks.findUnique.mockResolvedValueOnce(null);
     await expect(runDiagnostic("four", "DNS")).rejects.toThrow("Monitor not found");
+  });
+
+  it("pins route diagnostics to the address that passed validation", async () => {
+    const run = { id: "run-1", monitorId: "one", kind: "ROUTE", startedAt: new Date(), completedAt: new Date(), durationMs: 1, capability: "supported", resultJson: null, errorCode: null, errorMessage: null };
+    mocks.findUnique.mockResolvedValueOnce({ id: "one", kind: "HTTP", url: "https://example.com/" });
+    mocks.create.mockResolvedValueOnce(run);
+    mocks.update.mockImplementationOnce(async ({ data }: { data: object }) => ({ ...run, ...data }));
+    mocks.validateHost.mockResolvedValueOnce([{ address: "203.0.113.9", family: 4 }]);
+    mocks.diagnoseRoute.mockResolvedValueOnce({ result: { kind: "ROUTE" }, durationMs: 1 });
+
+    const diagnostic = await runDiagnostic("one", "ROUTE");
+
+    expect(diagnostic.status).toBe("COMPLETED");
+    expect(mocks.diagnoseRoute).toHaveBeenCalledWith("example.com", expect.objectContaining({ address: "203.0.113.9" }));
   });
 });
