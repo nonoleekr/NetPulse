@@ -9,7 +9,7 @@ import { config } from "./config.js";
 import { isLoopbackAddress } from "./agent-auth.js";
 import { emitMeasurementCompleted } from "./measurement-events.js";
 import { updateOutageState } from "./outages.js";
-import { logger } from "./logger.js";
+import { upgradePath, websocketPaths } from "./upgrades.js";
 
 const capabilities = ["HTTP", "TCP", "ICMP"] as const;
 const authenticateSchema = z.object({ type: z.literal("agent.authenticate"), protocolVersion: z.literal(1), agentId: z.string().min(1).max(80), nonce: z.string().min(20).max(200), signedAt: z.string().datetime(), signature: z.string().min(20).max(1024) }).strict();
@@ -21,6 +21,7 @@ const resultSchema = z.object({
 }).strict();
 
 type Session = { socket: WebSocket; sessionId: string; generation: number; capabilities: Set<AgentCapability>; lastSequence: number };
+const disabledStatuses = ["SUSPENDED", "REVOKED"];
 const sessions = new Map<string, Session>();
 const pending = new Map<string, { resolve: (value: Awaited<ReturnType<typeof prisma.measurement.create>> | null) => void; timer: NodeJS.Timeout }>();
 
@@ -46,7 +47,7 @@ async function acceptResult(message: z.infer<typeof resultSchema>, session: Sess
   if (startedAt.getTime() < task.issuedAt.getTime() - 5_000 || completedAt.getTime() > task.expiresAt.getTime() + 5_000) return;
   const resultHash = createHash("sha256").update(JSON.stringify(message.result)).digest("hex");
   const measurement = await prisma.$transaction(async (transaction) => {
-    const claimed = await transaction.agentTask.updateMany({ where: { id: task.id, status: "DISPATCHED" }, data: { status: "COMPLETED", completedAt, resultHash } });
+    const claimed = await transaction.agentTask.updateMany({ where: { id: task.id, status: "DISPATCHED", agent: { sessionGeneration: session.generation, status: { notIn: disabledStatuses } } }, data: { status: "COMPLETED", completedAt, resultHash } });
     if (!claimed.count) return null;
     return transaction.measurement.create({ data: {
       monitorId: task.monitorId, startedAt, completedAt, success: message.result.success,
@@ -66,17 +67,30 @@ async function authenticate(socket: WebSocket, challenge: { nonce: string; issue
   const parsed = authenticateSchema.safeParse(raw);
   if (!parsed.success || parsed.data.nonce !== challenge.nonce || Math.abs(Date.now() - new Date(parsed.data.signedAt).getTime()) > 30_000) return null;
   const agent = await prisma.agent.findUnique({ where: { id: parsed.data.agentId } });
-  if (!agent || agent.status === "SUSPENDED" || agent.status === "REVOKED") return null;
+  if (!agent || disabledStatuses.includes(agent.status)) return null;
   let authenticated = false;
   try {
     authenticated = verify(null, Buffer.from(agentAuthenticationPayload(agent.id, challenge.nonce, parsed.data.signedAt)), createPublicKey(agent.publicKey), Buffer.from(parsed.data.signature, "base64"));
   } catch { authenticated = false; }
   if (!authenticated) return null;
+  // The agent may have been disabled or given a new key since it was read above.
+  const stillValid = { id: agent.id, credentialVersion: agent.credentialVersion, status: { notIn: disabledStatuses } };
+  const generation = await prisma.$transaction(async (transaction) => {
+    const activated = await transaction.agent.updateMany({ where: stillValid, data: { status: "ONLINE", lastConnectedAt: new Date(), lastHeartbeatAt: new Date(), sessionGeneration: { increment: 1 } } });
+    return activated.count ? (await transaction.agent.findUniqueOrThrow({ where: { id: agent.id } })).sessionGeneration : null;
+  });
+  if (generation === null) return null;
   const previous = sessions.get(agent.id);
-  if (previous) { send(previous.socket, { type: "coordinator.error", protocolVersion: 1, code: "SESSION_REPLACED", message: "A newer authenticated session replaced this connection" }); previous.socket.close(4001, "Session replaced"); }
-  const updated = await prisma.agent.update({ where: { id: agent.id }, data: { status: "ONLINE", lastConnectedAt: new Date(), lastHeartbeatAt: new Date(), sessionGeneration: { increment: 1 } } });
-  const session = { socket, sessionId: randomUUID(), generation: updated.sessionGeneration, capabilities: new Set(parseCapabilities(agent.capabilitiesJson)), lastSequence: -1 };
+  // A connection that authenticated at the same time may already have a newer session.
+  if (previous && previous.generation > generation) return null;
+  const session = { socket, sessionId: randomUUID(), generation, capabilities: new Set(parseCapabilities(agent.capabilitiesJson)), lastSequence: -1 };
   sessions.set(agent.id, session);
+  if (previous) { send(previous.socket, { type: "coordinator.error", protocolVersion: 1, code: "SESSION_REPLACED", message: "A newer authenticated session replaced this connection" }); previous.socket.close(4001, "Session replaced"); }
+  // Disabling an agent closes its registered session, so check once more now that it is registered.
+  if (!await prisma.agent.count({ where: stillValid })) {
+    if (sessions.get(agent.id) === session) sessions.delete(agent.id);
+    return null;
+  }
   send(socket, { type: "coordinator.authenticated", protocolVersion: 1, agentId: agent.id, sessionId: session.sessionId, sessionGeneration: session.generation, heartbeatIntervalMs: config.agentHeartbeatIntervalMs });
   return { agentId: agent.id, session };
 }
@@ -84,9 +98,8 @@ async function authenticate(socket: WebSocket, challenge: { nonce: string; issue
 export function createAgentGateway(server: HttpServer) {
   const websocketServer = new WebSocketServer({ noServer: true, maxPayload: config.maxAgentPayloadBytes });
   const upgrade = (request: IncomingMessage, socket: Duplex, head: Buffer) => {
-    const path = new URL(request.url ?? "/", "http://localhost").pathname;
-    if (path !== "/agent/ws") return;
-    if (!isLoopbackAddress(request.socket.remoteAddress) || sessions.size >= config.maxAgentConnections) { socket.destroy(); return; }
+    if (upgradePath(request) !== websocketPaths.agent) return;
+    if (!isLoopbackAddress(request.socket.remoteAddress) || websocketServer.clients.size >= config.maxAgentConnections) { socket.destroy(); return; }
     websocketServer.handleUpgrade(request, socket, head, (client) => websocketServer.emit("connection", client, request));
   };
   server.on("upgrade", upgrade);
@@ -94,13 +107,18 @@ export function createAgentGateway(server: HttpServer) {
     const challenge = { nonce: randomUUID() + randomUUID(), issuedAt: new Date() };
     send(socket, { type: "coordinator.challenge", protocolVersion: 1, nonce: challenge.nonce, issuedAt: challenge.issuedAt.toISOString() });
     let identity: { agentId: string; session: Session } | null = null;
+    let authenticating = false;
     const authTimer = setTimeout(() => socket.close(4003, "Authentication timeout"), 10_000);
     socket.on("message", async (data) => {
       let message: unknown;
       try { message = JSON.parse(data.toString()); } catch { socket.close(4002, "Malformed message"); return; }
       if (!identity) {
-        identity = await authenticate(socket, challenge, message);
+        if (authenticating) return;
+        authenticating = true;
+        identity = await authenticate(socket, challenge, message).catch(() => null);
         if (!identity) socket.close(4003, "Authentication failed"); else clearTimeout(authTimer);
+        // The socket may have closed before its session was registered.
+        if (socket.readyState !== WebSocket.OPEN) await disconnected();
         return;
       }
       const heartbeat = heartbeatSchema.safeParse(message);
@@ -129,7 +147,7 @@ export function createAgentGateway(server: HttpServer) {
     for (const agent of stale) { sessions.get(agent.id)?.socket.terminate(); sessions.delete(agent.id); }
     if (stale.length) await prisma.agent.updateMany({ where: { id: { in: stale.map(({ id }) => id) }, status: "ONLINE" }, data: { status: "OFFLINE" } });
   }, config.agentHeartbeatIntervalMs);
-  return { close: async () => { server.off("upgrade", upgrade); clearInterval(offlineTimer); for (const session of sessions.values()) session.socket.terminate(); sessions.clear(); await new Promise<void>((resolve) => websocketServer.close(() => resolve())); } };
+  return { close: async () => { server.off("upgrade", upgrade); clearInterval(offlineTimer); sessions.clear(); for (const { resolve, timer } of pending.values()) { clearTimeout(timer); resolve(null); } pending.clear(); for (const client of websocketServer.clients) client.terminate(); await new Promise<void>((resolve) => websocketServer.close(() => resolve())); } };
 }
 
 export async function dispatchAgentProbe(monitor: { id: string; agentId: string | null; kind: string; url: string; host: string | null; port: number | null; timeoutMs: number }) {
@@ -138,6 +156,11 @@ export async function dispatchAgentProbe(monitor: { id: string; agentId: string 
   if (!session || !session.capabilities.has(monitor.kind as AgentCapability)) return null;
   const now = new Date();
   const task = await prisma.agentTask.create({ data: { agentId: monitor.agentId, monitorId: monitor.id, sessionGeneration: session.generation, kind: monitor.kind, payloadJson: JSON.stringify({ url: monitor.url, host: monitor.host, port: monitor.port, timeoutMs: monitor.timeoutMs }), expiresAt: new Date(now.getTime() + config.agentTaskTimeoutMs) } });
+  // The session can end while the task is being saved.
+  if (sessions.get(monitor.agentId) !== session) {
+    await prisma.agentTask.updateMany({ where: { id: task.id, status: "DISPATCHED" }, data: { status: "EXPIRED", errorCode: "SESSION_ENDED" } });
+    return null;
+  }
   const outbound: AgentProbeTask = { id: task.id, monitorId: monitor.id, sessionGeneration: session.generation, kind: monitor.kind as AgentCapability, url: monitor.url, host: monitor.host, port: monitor.port, timeoutMs: Math.min(monitor.timeoutMs, config.agentTaskTimeoutMs), issuedAt: task.issuedAt.toISOString(), expiresAt: task.expiresAt.toISOString() };
   send(session.socket, { type: "coordinator.task", protocolVersion: agentProtocolVersion, task: outbound });
   return new Promise<Awaited<ReturnType<typeof prisma.measurement.create>> | null>((resolve) => {

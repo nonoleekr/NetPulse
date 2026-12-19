@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validateHttpTarget } from "./target.js";
+import { validateHost, validateHttpTarget } from "./target.js";
 
 describe("HTTP target validation", () => {
   it("allows a public target", async () => {
@@ -19,6 +19,10 @@ describe("HTTP target validation", () => {
 
   it.each(["::", "::1", "::ffff:127.0.0.1", "::ffff:7f00:1", "ff02::1"])("rejects unsafe IPv6 address %s", async (address) => {
     await expect(validateHttpTarget(`http://[${address}]:4001`)).rejects.toThrow("blocked");
+  });
+
+  it.each(["0:0:0:0:0:0:0:1", "0:0:0:0:0:ffff:7f00:1"])("rejects the expanded IPv6 host %s", async (host) => {
+    await expect(validateHost(host)).rejects.toThrow("blocked");
   });
 
   it("uses one validated address, preventing a DNS rebinding result from being used by the caller", async () => {

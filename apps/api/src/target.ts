@@ -20,6 +20,12 @@ export function pinnedLookup(address: string): LookupFunction {
   }) as LookupFunction;
 }
 
+/** One spelling per address, so `0:0:0:0:0:0:0:1` is checked as `::1`. */
+export function canonicalAddress(address: string) {
+  if (!address.includes(":")) return address;
+  try { return new URL(`http://[${address}]`).hostname.slice(1, -1); } catch { return address; }
+}
+
 function ipv4FromMappedIpv6(address: string) {
   const normalized = address.toLowerCase();
   if (!normalized.startsWith("::ffff:")) return null;
@@ -33,7 +39,7 @@ function ipv4FromMappedIpv6(address: string) {
 
 function isPrivateOrReserved(address: string) {
   if (address.includes(":")) {
-    const normalized = address.toLowerCase();
+    const normalized = canonicalAddress(address).toLowerCase();
     const mappedIpv4 = ipv4FromMappedIpv6(normalized);
     if (mappedIpv4) return isPrivateOrReserved(mappedIpv4);
     return normalized === "::"
@@ -60,7 +66,7 @@ function isPrivateOrReserved(address: string) {
 
 export async function validateHost(host: string) {
   const addresses = isIP(host)
-    ? [{ address: host, family: host.includes(":") ? 6 : 4 }]
+    ? [{ address: canonicalAddress(host), family: host.includes(":") ? 6 : 4 }]
     : await lookup(host, { all: true, verbatim: true });
   if (!addresses.length) throw new Error("Target hostname did not resolve");
   if (!config.allowLocalTargets && addresses.some(({ address }) => isPrivateOrReserved(address))) {

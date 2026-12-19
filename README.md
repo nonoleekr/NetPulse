@@ -312,13 +312,13 @@ This workflow is intentionally local-only. The coordinator rejects non-loopback 
 
 ### Docker Compose deployment
 
-Install Docker Desktop with the Linux container engine enabled, clone the
-repository, and check out the release tag:
+Install Docker Desktop with the Linux container engine enabled, then clone the
+repository. Stay on `main`: the `v0.1.0` tag publishes the dashboard, which has
+no authentication, on every network interface.
 
 ```powershell
 git clone https://github.com/nonoleekr/NetPulse.git
 Set-Location NetPulse
-git checkout v0.1.0
 ```
 
 Then configure and build the local images:

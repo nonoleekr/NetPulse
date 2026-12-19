@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { NetworkAnalysis } from "@netpulse/contracts";
 import { errorMessage, request } from "../api";
 
@@ -8,15 +8,20 @@ export function Analysis() {
   const [analysisLoading, setAnalysisLoading] = useState(false);
   const [analysisError, setAnalysisError] = useState("");
 
+  const latestRequest = useRef(0);
+
   const loadAnalysis = async () => {
+    // A slower, older request must not replace the window chosen since.
+    const current = ++latestRequest.current;
     setAnalysisLoading(true);
     setAnalysisError("");
     try {
-      setAnalysis(await request<NetworkAnalysis>(`/analysis?hours=${analysisHours}`));
+      const result = await request<NetworkAnalysis>(`/analysis?hours=${analysisHours}`);
+      if (current === latestRequest.current) setAnalysis(result);
     } catch (error) {
-      setAnalysisError(errorMessage(error, "Could not load analysis."));
+      if (current === latestRequest.current) setAnalysisError(errorMessage(error, "Could not load analysis."));
     } finally {
-      setAnalysisLoading(false);
+      if (current === latestRequest.current) setAnalysisLoading(false);
     }
   };
 

@@ -6,10 +6,13 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   validateHost: vi.fn(),
   diagnoseRoute: vi.fn(),
+  diagnoseDns: vi.fn(),
 }));
 
 vi.mock("./target.js", () => ({ validateHost: mocks.validateHost, validateHttpTarget: vi.fn() }));
 vi.mock("./route-diagnostic.js", () => ({ diagnoseRoute: mocks.diagnoseRoute }));
+
+vi.mock("./dns-diagnostic.js", () => ({ diagnoseDns: mocks.diagnoseDns }));
 
 vi.mock("./db.js", () => ({
   prisma: {
@@ -61,5 +64,26 @@ describe("diagnostic orchestration", () => {
 
     expect(diagnostic.status).toBe("COMPLETED");
     expect(mocks.diagnoseRoute).toHaveBeenCalledWith("example.com", expect.objectContaining({ address: "203.0.113.9" }));
+  });
+
+  it("looks up the configured hostname of a TCP monitor, not its pinned address", async () => {
+    const run = { id: "run-2", monitorId: "tcp", kind: "DNS", startedAt: new Date(), completedAt: null, durationMs: null, capability: "", resultJson: null, errorCode: null, errorMessage: null };
+    mocks.findUnique.mockResolvedValueOnce({ id: "tcp", kind: "TCP", url: "db.example.com", host: "203.0.113.9", port: 5432 });
+    mocks.create.mockResolvedValueOnce(run);
+    mocks.update.mockImplementationOnce(async ({ data }: { data: object }) => ({ ...run, ...data }));
+    mocks.validateHost.mockResolvedValueOnce([{ address: "203.0.113.9", family: 4 }]);
+    mocks.diagnoseDns.mockResolvedValueOnce({ result: { kind: "DNS" }, durationMs: 1 });
+    await runDiagnostic("tcp", "DNS");
+    expect(mocks.diagnoseDns).toHaveBeenCalledWith("db.example.com", expect.any(Number), expect.anything());
+  });
+
+  it("cancels while hostname validation is still waiting", async () => {
+    const run = { id: "run-3", monitorId: "one", kind: "ROUTE", startedAt: new Date(), completedAt: null, durationMs: null, capability: "", resultJson: null, errorCode: null, errorMessage: null };
+    mocks.findUnique.mockResolvedValueOnce({ id: "one", kind: "HTTP", url: "https://example.com/" });
+    mocks.create.mockResolvedValueOnce(run);
+    mocks.update.mockImplementationOnce(async ({ data }: { data: object }) => ({ ...run, ...data }));
+    const controller = new AbortController();
+    mocks.validateHost.mockImplementationOnce(() => { queueMicrotask(() => controller.abort()); return new Promise(() => undefined); });
+    expect((await runDiagnostic("one", "ROUTE", controller.signal)).status).toBe("CANCELLED");
   });
 });

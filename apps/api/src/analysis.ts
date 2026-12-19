@@ -41,6 +41,14 @@ function safeDiagnosticResult(value: string | null): DiagnosticResult | null {
   } catch { return null; }
 }
 
+/** A run that is still going, was cancelled or has an unreadable result is not evidence. */
+function isUsableDiagnostic(item: AnalysisDiagnosticInput) {
+  if (item.kind === "DNS" && item.status === "FAILED") return true;
+  if (item.status !== "COMPLETED") return false;
+  const result = safeDiagnosticResult(item.resultJson);
+  return item.kind === "DNS" ? isDnsResult(result) : item.kind === "HTTP" ? isHttpResult(result) : isTlsResult(result);
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
@@ -165,7 +173,7 @@ export function analyzeMonitor(monitor: AnalysisMonitorInput, from: Date, to: Da
 
   const diagnostics = monitor.diagnostics.filter((item) => item.startedAt >= from && item.startedAt <= to).sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime());
   for (const kind of ["DNS", "HTTP", "TLS"] as const) {
-    const diagnostic = diagnostics.find((item) => item.kind === kind);
+    const diagnostic = diagnostics.find((item) => item.kind === kind && isUsableDiagnostic(item));
     if (!diagnostic) continue;
     const result = safeDiagnosticResult(diagnostic.resultJson);
     const evidence = [{ kind: "DIAGNOSTIC" as const, id: diagnostic.id, occurredAt: diagnostic.startedAt.toISOString(), summary: `${kind} diagnostic ${diagnostic.status.toLowerCase()}${diagnostic.errorCode ? ` (${diagnostic.errorCode})` : ""}` }];

@@ -25,7 +25,7 @@ async function probeHttp(task: AgentProbeTask, signal: AbortSignal, allowLoopbac
       const location = response.headers.location;
       response.resume();
       if (location && [301, 302, 303, 307, 308].includes(status) && redirects < 3) {
-        void probeHttp({ ...task, url: new URL(location, target.url).toString() }, signal, allowLoopback, redirects + 1).then(resolve).catch((error) => resolve(failure(error, started)));
+        void (async () => probeHttp({ ...task, url: new URL(location, target.url).toString() }, signal, allowLoopback, redirects + 1))().then(resolve, (error) => resolve(failure(error, started)));
         return;
       }
       resolve({ success: status >= 200 && status < 400, latencyMs: elapsed(started), statusCode: status, ...(status >= 400 ? { errorCode: "HTTP_STATUS", errorMessage: `HTTP ${status}` } : {}) });
@@ -66,22 +66,22 @@ async function probeIcmp(task: AgentProbeTask, signal: AbortSignal, allowLoopbac
 export async function executeTask(task: AgentProbeTask, signal: AbortSignal, allowLoopback = false) {
   if (new Date(task.expiresAt).getTime() <= Date.now()) return { success: false, latencyMs: null, errorCode: "TASK_EXPIRED", errorMessage: "Task expired before execution" };
   const controller = new AbortController();
-  const cancel = () => controller.abort();
+  let timer: NodeJS.Timeout | undefined;
+  let cancel = () => {};
+  // Settles on its own, because a DNS lookup in progress ignores the abort signal.
+  const stopped = new Promise<AgentProbeResult>((resolve) => {
+    const stop = (result: AgentProbeResult) => { resolve(result); controller.abort(); };
+    cancel = () => stop({ success: false, latencyMs: null, errorCode: "CANCELLED", errorMessage: "Probe cancelled" });
+    timer = setTimeout(() => stop({ success: false, latencyMs: task.timeoutMs, errorCode: "TIMEOUT", errorMessage: "Probe timed out" }), task.timeoutMs);
+  });
   if (signal.aborted) cancel();
   else signal.addEventListener("abort", cancel, { once: true });
-  const timeout = new Promise<AgentProbeResult>((resolve) => {
-    const timer = setTimeout(() => {
-      controller.abort();
-      resolve({ success: false, latencyMs: task.timeoutMs, errorCode: "TIMEOUT", errorMessage: "Probe timed out" });
-    }, task.timeoutMs);
-    controller.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
-  });
   try {
     const execution = task.kind === "HTTP" ? probeHttp(task, controller.signal, allowLoopback)
       : task.kind === "TCP" ? probeTcp(task, controller.signal, allowLoopback)
         : task.kind === "ICMP" ? probeIcmp(task, controller.signal, allowLoopback)
           : Promise.resolve({ success: false, latencyMs: null, errorCode: "UNSUPPORTED_CAPABILITY", errorMessage: "Unsupported task kind" } satisfies AgentProbeResult);
-    return await Promise.race([execution, timeout]);
+    return await Promise.race([stopped, execution]);
   } catch (error) { return failure(error, performance.now()); }
-  finally { controller.abort(); signal.removeEventListener("abort", cancel); }
+  finally { clearTimeout(timer); controller.abort(); signal.removeEventListener("abort", cancel); }
 }

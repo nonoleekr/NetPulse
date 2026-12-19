@@ -1,3 +1,4 @@
+import { createServer } from "node:http";
 import { describe, expect, it } from "vitest";
 import request from "supertest";
 import { app } from "./app.js";
@@ -39,5 +40,16 @@ describe("health", () => {
       expect(response.status).toBe(400);
       expect(response.body.error.code).toBe("VALIDATION_ERROR");
     });
+  });
+
+  it("serves the dashboard API to a proxy but keeps agent endpoints on loopback", async () => {
+    const proxied = createServer((incoming, response) => {
+      Object.defineProperty(incoming.socket, "remoteAddress", { value: "172.18.0.3", configurable: true });
+      app(incoming, response);
+    });
+    expect((await request(proxied).get("/api/monitors")).status).toBe(200);
+    expect((await request(proxied).get("/api/analysis")).status).toBe(200);
+    expect((await request(proxied).get("/api/admin/agents")).body.error.code).toBe("LOOPBACK_ONLY");
+    expect((await request(proxied).post("/api/agent-enrollment").send({})).body.error.code).toBe("LOOPBACK_ONLY");
   });
 });

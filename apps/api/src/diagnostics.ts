@@ -1,6 +1,7 @@
 import type { DiagnosticKind, DiagnosticRun, DiagnosticResult, DiagnosticStatus } from "@netpulse/contracts";
 import { prisma } from "./db.js";
 import { config } from "./config.js";
+import { withDeadline } from "./deadline.js";
 import { validateHost, validateHttpTarget } from "./target.js";
 import { diagnoseDns } from "./dns-diagnostic.js";
 import { diagnoseRoute } from "./route-diagnostic.js";
@@ -8,28 +9,6 @@ import { diagnoseTls } from "./tls-diagnostic.js";
 import { diagnoseHttp } from "./http-diagnostic.js";
 
 const active = new Set<symbol>();
-
-async function validateTlsTarget(url: string, timeoutMs: number, signal?: AbortSignal) {
-  return new Promise<Awaited<ReturnType<typeof validateHttpTarget>>>((resolve, reject) => {
-    let settled = false;
-    const finish = (error?: Error, target?: Awaited<ReturnType<typeof validateHttpTarget>>) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", abort);
-      if (error) reject(error);
-      else if (target) resolve(target);
-    };
-    const abort = () => finish(new Error("TLS diagnostic cancelled"));
-    const timer = setTimeout(() => finish(new Error("TLS diagnostic timed out")), timeoutMs);
-    signal?.addEventListener("abort", abort, { once: true });
-    if (signal?.aborted) {
-      abort();
-      return;
-    }
-    validateHttpTarget(url).then((target) => finish(undefined, target), (error) => finish(error instanceof Error ? error : new Error("TLS target validation failed")));
-  });
-}
 
 export async function runDiagnostic(
   monitorId: string,
@@ -62,14 +41,18 @@ export async function runDiagnostic(
           throw new Error("TLS diagnostics require an HTTPS monitor");
         }
         const validationStarted = performance.now();
-        const target = await validateTlsTarget(monitor.url, config.diagnosticTimeoutMs, signal);
+        const target = await withDeadline(validateHttpTarget(monitor.url), "TLS diagnostic", config.diagnosticTimeoutMs, signal);
         const dnsLookupMs = Math.max(0, Math.round(performance.now() - validationStarted));
         execution = await diagnoseTls(target, dnsLookupMs, Math.max(1, config.diagnosticTimeoutMs - dnsLookupMs), { signal });
       } else {
-        const [{ address }] = await validateHost(hostname);
+        // TCP and ICMP monitors keep the configured name in `url` and the address they are pinned to in `host`.
+        const target = kind === "DNS" && monitor.kind !== "HTTP" ? monitor.url : hostname;
+        const validationStarted = performance.now();
+        const [{ address }] = await withDeadline(validateHost(target), `${kind === "DNS" ? "DNS" : "Route"} diagnostic`, config.diagnosticTimeoutMs, signal);
+        const timeoutMs = Math.max(1, config.diagnosticTimeoutMs - Math.round(performance.now() - validationStarted));
         execution = kind === "DNS"
-          ? await diagnoseDns(hostname, config.diagnosticTimeoutMs, { signal })
-          : await diagnoseRoute(hostname, { address, maxHops: config.diagnosticMaxHops, timeoutMs: config.diagnosticTimeoutMs, signal });
+          ? await diagnoseDns(target, timeoutMs, { signal })
+          : await diagnoseRoute(target, { address, maxHops: config.diagnosticMaxHops, timeoutMs, signal });
       }
       const completedAt = new Date();
       const updated = await prisma.diagnosticRun.update({

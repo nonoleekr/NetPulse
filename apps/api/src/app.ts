@@ -113,7 +113,8 @@ app.post("/api/monitors/:id/diagnostics", async (request, response) => {
     return;
   }
   const controller = new AbortController();
-  request.once("aborted", () => controller.abort());
+  // The request body is already read, so a client that leaves only shows up on the response.
+  response.once("close", () => { if (!response.writableFinished) controller.abort(); });
   try {
     const data = await runDiagnostic(request.params.id, parsed.data.kind, controller.signal);
     response.status(data.status === "COMPLETED" ? 201 : 200).json({ data });

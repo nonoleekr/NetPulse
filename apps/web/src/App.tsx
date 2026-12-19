@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { errorMessage, request } from "./api";
 import { AddMonitor } from "./components/AddMonitor";
 import { Agents } from "./components/Agents";
@@ -17,19 +17,23 @@ export function App() {
   const [history, setHistory] = useState<Record<string, History>>({});
   const [historyError, setHistoryError] = useState("");
 
+  // A refresh already in progress can finish after a delete and bring the monitor back.
+  const deletedIds = useRef(new Set<string>());
+
   const load = async () => {
-    const data = await request<Monitor[]>("/monitors");
+    const data = (await request<Monitor[]>("/monitors")).filter((monitor) => !deletedIds.current.has(monitor.id));
     setMonitors(data);
     return data;
   };
   const loadMonitor = async (monitorId: string) => {
     try {
       const data = await request<Monitor>(`/monitors/${monitorId}`);
+      if (deletedIds.current.has(monitorId)) return;
       setMonitors((current) => current.some((monitor) => monitor.id === monitorId)
         ? current.map((monitor) => monitor.id === monitorId ? data : monitor)
         : [...current, data]);
     } catch (loadError) {
-      setError(errorMessage(loadError, "Could not refresh monitor."));
+      if (!deletedIds.current.has(monitorId)) setError(errorMessage(loadError, "Could not refresh monitor."));
     }
   };
   const loadHistory = async (monitorId: string) => {
@@ -84,6 +88,7 @@ export function App() {
     setActionId(monitor.id);
     try {
       await request(`/monitors/${monitor.id}`, { method: "DELETE" });
+      deletedIds.current.add(monitor.id);
       setMonitors((current) => current.filter((item) => item.id !== monitor.id));
       setHistory((current) => {
         const next = { ...current };

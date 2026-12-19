@@ -1,9 +1,11 @@
 import { createServer } from "node:http";
+import { connect, type AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { app } from "./app.js";
 import { emitMeasurementCompleted, emitMonitoringEvent } from "./measurement-events.js";
 import { createWebSocketServer } from "./websocket.js";
+import { rejectUnknownUpgrades } from "./upgrades.js";
 
 const activeServers: Array<{
   httpServer: ReturnType<typeof createServer>;
@@ -97,5 +99,14 @@ describe("WebSocket updates", () => {
     });
     await expect(eventPromise).resolves.toMatchObject({ type: "outage.started" });
     client.close();
+  });
+
+  it.each(["/unknown", "//["])("closes an upgrade to %s that no server owns", async (target) => {
+    const { httpServer } = await startServer();
+    rejectUnknownUpgrades(httpServer);
+    const socket = connect((httpServer.address() as AddressInfo).port, "127.0.0.1");
+    const closed = new Promise<string>((resolve) => { socket.once("close", () => resolve("closed")); socket.once("error", () => undefined); });
+    socket.write(`GET ${target} HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`);
+    await expect(closed).resolves.toBe("closed");
   });
 });

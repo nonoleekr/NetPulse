@@ -24,6 +24,13 @@ All notable changes to NetPulse are documented here.
 
 ### Fixed
 
+- Restored the dashboard API in Docker Compose, where a loopback check meant for
+  agent endpoints rejected every proxied request.
+- Stopped credential rotation from reactivating suspended or revoked agents, and
+  ended sessions that still used the previous key.
+- Parsed real three-sample `tracert` and `traceroute` output, and reported failed
+  route commands as failures.
+- Stopped a deleted monitor from reappearing when a live refresh finished late.
 - Prevented revoked agent state from being overwritten during asynchronous
   socket cleanup and added coordinator-restart reconciliation.
 - Blocked hexadecimal IPv4-mapped IPv6 private targets in the agent validator

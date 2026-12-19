@@ -1,16 +1,17 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { isIP } from "node:net";
 import process from "node:process";
 import type { RouteDiagnosticResult, RouteHop } from "@netpulse/contracts";
 
 const maxOutputBytes = 64 * 1024;
-const hopPattern = /^\s*(\d+)\s+(?:(\d+)\s*ms\s+)?(?:(<\d+)\s*ms\s+)?([0-9a-f:.]+)?/i;
 
+/** Windows prints three timings and then the address; Unix prints the address first. */
 function parseHops(output: string): RouteHop[] {
   return output.split(/\r?\n/).flatMap((line) => {
-    const match = line.match(hopPattern);
+    const match = line.match(/^\s*(\d+)\s+(.*)$/);
     if (!match) return [];
-    const latency = match[2] ?? match[3]?.slice(1);
-    const address = match[4] ?? null;
+    const address = match[2].split(/\s+/).find((part) => isIP(part)) ?? null;
+    const latency = match[2].match(/(\d+(?:\.\d+)?)\s*ms\b/)?.[1];
     return [{
       hop: Number(match[1]),
       address,
@@ -64,7 +65,7 @@ export async function diagnoseRoute(
         clearTimeout(timer);
         if (options.signal?.aborted) reject(new Error("Route diagnostic cancelled"));
         else if (outputLimitExceeded) reject(new Error("Route diagnostic output exceeded the limit"));
-        else if (code !== 0 && !output) reject(new Error("Route diagnostic failed"));
+        else if (code !== 0) reject(new Error(`Route diagnostic failed (exit code ${code})`));
         else {
           const hops = parseHops(output);
           resolve({ kind: "ROUTE", hostname, platform, command: selected.command as "tracert" | "traceroute", hops, reachedDestination: hops.some((hop) => hop.address === options.address) });

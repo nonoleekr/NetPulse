@@ -23,4 +23,12 @@ describe("DNS diagnostics", () => {
     });
     expect(result.result.recordStatus).toEqual({ A: "FAILED", AAAA: "FAILED" });
   });
+
+  it("reports cancellation instead of a lookup failure", async () => {
+    const controller = new AbortController();
+    const never = () => new Promise<string[]>(() => undefined);
+    const result = diagnoseDns("fixture.test", 1000, { resolve4: never, resolve6: never, signal: controller.signal });
+    controller.abort();
+    await expect(result).rejects.toThrow("cancelled");
+  });
 });

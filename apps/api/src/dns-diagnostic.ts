@@ -1,16 +1,9 @@
 import { resolve4, resolve6 } from "node:dns/promises";
 import type { DnsDiagnosticResult } from "@netpulse/contracts";
+import { withDeadline } from "./deadline.js";
 
 type Resolver = (hostname: string) => Promise<string[]>;
 type Clock = () => number;
-
-function withTimeout<T>(promise: Promise<T>, timeoutMs: number, signal?: AbortSignal) {
-  return Promise.race([
-    promise,
-    new Promise<never>((_, reject) => setTimeout(() => reject(new Error("DNS lookup timed out")), timeoutMs)),
-    ...(signal ? [new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(new Error("DNS diagnostic cancelled")), { once: true }))] : []),
-  ]);
-}
 
 async function lookupRecord(
   hostname: string,
@@ -19,9 +12,10 @@ async function lookupRecord(
   signal?: AbortSignal,
 ) {
   try {
-    const records = await withTimeout(resolver(hostname), timeoutMs, signal);
+    const records = await withDeadline(resolver(hostname), "DNS diagnostic", timeoutMs, signal);
     return records.length ? { status: "RESOLVED" as const, records } : { status: "ABSENT" as const, records: [] };
   } catch (error) {
+    if (signal?.aborted) throw error;
     if (error instanceof Error && (error as Error & { code?: string }).code === "ENODATA") return { status: "ABSENT" as const, records: [] };
     return { status: "FAILED" as const, records: [] };
   }

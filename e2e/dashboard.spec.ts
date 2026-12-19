@@ -92,6 +92,46 @@ test("diagnostics offer only the checks that fit the monitor", async ({ page }) 
   await expect(page.getByRole("button", { name: "Inspect TLS" })).toBeEnabled();
 });
 
+test("a refresh that finishes after a delete does not bring the monitor back", async ({ page }) => {
+  const { send } = await open(page);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(/\/api\/monitors\/web$/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    await held;
+    await route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { data: monitors[0] } });
+  });
+  const refresh = page.waitForRequest((request) => request.method() === "GET" && request.url().endsWith("/monitors/web"));
+  send({ type: "measurement.completed", occurredAt: at, payload: { monitorId: "web", measurementId: "m9", completedAt: at, success: true } });
+  const late = (await refresh).response();
+  page.once("dialog", (dialog) => dialog.accept());
+  await card(page, "Web").getByRole("button", { name: "Delete" }).click();
+  await expect(card(page, "Web")).toHaveCount(0);
+  release();
+  await (await late)!.finished();
+  await page.waitForTimeout(200);
+  await expect(card(page, "Web")).toHaveCount(0);
+});
+
+test("a slow earlier analysis does not replace the window chosen since", async ({ page }) => {
+  await open(page, { "GET /analysis?hours=720": { data: { ...analysis, summary: "Thirty day summary." } } });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(/analysis\?hours=168/, async (route) => {
+    await held;
+    await route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { data: { ...analysis, summary: "Seven day summary." } } });
+  });
+  const section = page.locator("section.analysis");
+  await page.getByLabel("Analysis window").selectOption("168");
+  await page.getByLabel("Analysis window").selectOption("720");
+  await expect(section).toContainText("Thirty day summary.");
+  const late = page.waitForResponse(/analysis\?hours=168/);
+  release();
+  await (await late).finished();
+  await expect(section).toContainText("Thirty day summary.");
+  await expect(section).not.toContainText("Seven day summary.");
+});
+
 test("analysis shows findings, evidence, limits and baselines for the chosen window", async ({ page }) => {
   const { calls } = await open(page);
   const section = page.locator("section.analysis");

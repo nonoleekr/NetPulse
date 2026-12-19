@@ -96,7 +96,9 @@ export async function diagnoseTls(
         settled = true;
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", abort);
+        // Node forgets the protocol once the socket is destroyed.
         const cipher = socket.getCipher();
+        const protocol = socket.getProtocol();
         if (!socket.destroyed) socket.destroy();
         resolve({
           result: {
@@ -107,7 +109,7 @@ export async function diagnoseTls(
             authorizationError: safeAuthorizationError(socket.authorizationError),
             hostnameMatched: !hostnameError,
             hostnameError: safeAuthorizationError(hostnameError ?? null),
-            protocol: socket.getProtocol(),
+            protocol,
             cipher: cipher?.name ?? null,
             alpnProtocol: socket.alpnProtocol || null,
             certificate,

@@ -138,6 +138,7 @@ describe("TLS diagnostics", () => {
       port,
       authorized: false,
       authorizationError: "DEPTH_ZERO_SELF_SIGNED_CERT",
+      protocol: "TLSv1.3",
       hostnameMatched: true,
       hostnameError: null,
       certificate: { subjectCommonName: "localhost", validityStatus: "VALID" },

@@ -14,7 +14,8 @@ function publicAgent(agent: { id: string; name: string; status: string; platform
   return { id: agent.id, name: agent.name, status: agent.status, platform: agent.platform, version: agent.version, capabilities: parseCapabilities(agent.capabilitiesJson), publicKeyFingerprint: agent.publicKeyFingerprint, credentialVersion: agent.credentialVersion, lastHeartbeatAt: agent.lastHeartbeatAt, lastConnectedAt: agent.lastConnectedAt, createdAt: agent.createdAt, updatedAt: agent.updatedAt };
 }
 
-router.use(requireLoopback);
+// Only agent endpoints: in Docker, Nginx proxies the dashboard API from another container.
+router.use(["/api/agent-enrollment", "/api/admin/agents"], requireLoopback);
 
 router.post("/api/agent-enrollment", async (request, response) => {
   const parsed = enrollmentSchema.safeParse(request.body);
@@ -35,14 +36,17 @@ router.post("/api/agent-enrollment", async (request, response) => {
       const used = await transaction.agentEnrollmentToken.updateMany({ where: { id: token.id, usedAt: null, expiresAt: { gt: now } }, data: { usedAt: now } });
       if (!used.count) throw new Error("TOKEN_INVALID");
       if (token.purpose === "ROTATE" && token.agentId) {
-        const updated = await transaction.agent.update({ where: { id: token.agentId }, data: { publicKey: canonicalKey, publicKeyFingerprint: fingerprint, credentialVersion: { increment: 1 }, name: parsed.data.name, platform: parsed.data.platform, version: parsed.data.version, capabilitiesJson: JSON.stringify(parsed.data.capabilities), status: "ENROLLED", revokedAt: null, suspendedAt: null } });
-        return updated;
+        const updated = await transaction.agent.updateMany({ where: { id: token.agentId, status: { notIn: ["SUSPENDED", "REVOKED"] } }, data: { publicKey: canonicalKey, publicKeyFingerprint: fingerprint, credentialVersion: { increment: 1 }, name: parsed.data.name, platform: parsed.data.platform, version: parsed.data.version, capabilitiesJson: JSON.stringify(parsed.data.capabilities), status: "ENROLLED" } });
+        if (!updated.count) throw new Error("TOKEN_INVALID");
+        return transaction.agent.findUniqueOrThrow({ where: { id: token.agentId } });
       }
       if (token.purpose !== "ENROLL") throw new Error("TOKEN_INVALID");
       const created = await transaction.agent.create({ data: { name: parsed.data.name, platform: parsed.data.platform, version: parsed.data.version, capabilitiesJson: JSON.stringify(parsed.data.capabilities), publicKey: canonicalKey, publicKeyFingerprint: fingerprint } });
       await transaction.agentEnrollmentToken.update({ where: { id: token.id }, data: { agentId: created.id } });
       return created;
     });
+    // After a rotation, end any session that authenticated with the old key.
+    disconnectAgent(agent.id, "Credentials replaced");
     response.status(201).json({ data: publicAgent(agent) });
   } catch (error) {
     if (error instanceof Error && error.message === "TOKEN_INVALID") { response.status(401).json({ error: { code: "TOKEN_INVALID", message: "Enrollment token is invalid, expired, or already used" } }); return; }

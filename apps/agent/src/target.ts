@@ -1,8 +1,14 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 
+/** One spelling per address, so `0:0:0:0:0:0:0:1` is checked as `::1`. */
+function canonicalAddress(address: string) {
+  if (!address.includes(":")) return address;
+  try { return new URL(`http://[${address}]`).hostname.slice(1, -1); } catch { return address; }
+}
+
 export function isPrivateOrReserved(address: string) {
-  const normalized = address.toLowerCase();
+  const normalized = canonicalAddress(address).toLowerCase();
   if (normalized.includes(":")) {
     if (normalized.startsWith("::ffff:")) {
       const suffix = normalized.slice(7);
@@ -22,7 +28,7 @@ export function isPrivateOrReserved(address: string) {
 
 export async function validateHost(host: string, allowLoopback = false) {
   const clean = host.replace(/^\[|\]$/g, "");
-  const addresses = isIP(clean) ? [{ address: clean, family: clean.includes(":") ? 6 : 4 }] : await lookup(clean, { all: true, verbatim: true });
+  const addresses = isIP(clean) ? [{ address: canonicalAddress(clean), family: clean.includes(":") ? 6 : 4 }] : await lookup(clean, { all: true, verbatim: true });
   if (!addresses.length) throw new Error("Target hostname did not resolve");
   for (const { address } of addresses) {
     if (allowLoopback && ["127.0.0.1", "::1"].includes(address)) continue;

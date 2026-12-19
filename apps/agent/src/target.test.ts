@@ -16,6 +16,8 @@ describe("agent security controls", () => {
     expect(isPrivateOrReserved("192.168.1.2")).toBe(true);
     expect(isPrivateOrReserved("::ffff:7f00:1")).toBe(true);
     expect(isPrivateOrReserved("::ffff:192.168.1.2")).toBe(true);
+    for (const expanded of ["0:0:0:0:0:0:0:1", "0:0:0:0:0:ffff:7f00:1", "0000::0001"]) expect(isPrivateOrReserved(expanded)).toBe(true);
+    expect(isPrivateOrReserved("2606:4700:4700::1111")).toBe(false);
     expect(isPrivateOrReserved("8.8.8.8")).toBe(false);
   });
 

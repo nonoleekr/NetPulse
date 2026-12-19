@@ -161,4 +161,82 @@ describe("agent enrollment and protocol", () => {
       expect(await prisma.agentTask.findUnique({ where: { id: task.id } })).toMatchObject({ status: "EXPIRED", errorCode: "COORDINATOR_RESTARTED" });
     } finally { config.adminToken = previous; }
   });
+
+  async function createAgent(name: string) {
+    const key = keys();
+    const agent = await prisma.agent.create({ data: { name, platform: "test", version: "0.1.0", capabilitiesJson: '["HTTP"]', publicKey: key.publicKey, publicKeyFingerprint: key.fingerprint } });
+    createdAgents.push(agent.id);
+    return { agent, key };
+  }
+
+  async function rotationToken(agentId: string) {
+    const token = `rotate-${crypto.randomUUID()}-${crypto.randomUUID()}`;
+    createdTokenHashes.push(hashSecret(token));
+    await prisma.agentEnrollmentToken.create({ data: { tokenHash: hashSecret(token), expiresAt: new Date(Date.now() + 60_000), purpose: "ROTATE", agentId } });
+    return { token, name: "rotated", platform: "test", version: "0.1.0", capabilities: ["HTTP"], publicKey: keys().publicKey };
+  }
+
+  async function startGateway() {
+    const server = createServer(app);
+    const gateway = createAgentGateway(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const url = `ws://127.0.0.1:${(server.address() as AddressInfo).port}/agent/ws`;
+    return { gateway, open: () => { const socket = new WebSocket(url); return { socket, challenge: nextMessage(socket), closed: new Promise<number>((resolve) => socket.once("close", resolve)) }; }, stop: async () => { await gateway.close(); await new Promise<void>((resolve) => server.close(() => resolve())); } };
+  }
+
+  it.each(["REVOKED", "SUSPENDED"])("does not let a rotation token restore a %s agent", async (status) => {
+    const { agent } = await createAgent("disabled-agent");
+    const body = await rotationToken(agent.id);
+    await prisma.agent.update({ where: { id: agent.id }, data: { status } });
+    expect((await request(app).post("/api/agent-enrollment").send(body)).status).toBe(401);
+    expect(await prisma.agent.findUniqueOrThrow({ where: { id: agent.id } })).toMatchObject({ status, credentialVersion: 1 });
+  });
+
+  it("ends a session that used the old key when a rotation completes", async () => {
+    const { agent, key } = await createAgent("rotating-agent");
+    const { open, stop } = await startGateway();
+    const { socket, challenge, closed } = open();
+    await within(authenticate(socket, agent.id, key.privateKey, challenge), "old key auth");
+    expect((await request(app).post("/api/agent-enrollment").send(await rotationToken(agent.id))).status).toBe(201);
+    expect(await within(closed, "old session close")).toBe(4003);
+    await stop();
+  });
+
+  it("keeps one session when the same agent authenticates twice at once", async () => {
+    const { agent, key } = await createAgent("racing-agent");
+    const { open, stop } = await startGateway();
+    const connections = [open(), open()];
+    const states = connections.map(({ closed }) => closed.then(() => "closed"));
+    await within(Promise.allSettled(connections.map(({ socket, challenge }) => authenticate(socket, agent.id, key.privateKey, challenge).catch(() => undefined))).then(() => undefined), "racing auth").catch(() => undefined);
+    await within(Promise.race(states), "loser closed");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(connections.filter(({ socket }) => socket.readyState === WebSocket.OPEN)).toHaveLength(1);
+    await stop();
+  });
+
+  it("counts unauthenticated connections towards the limit", async () => {
+    const previous = config.maxAgentConnections;
+    config.maxAgentConnections = 1;
+    const { open, stop } = await startGateway();
+    try {
+      await within(open().challenge, "first connection");
+      const second = open();
+      second.socket.on("error", () => undefined);
+      await within(second.closed, "second connection refused");
+    } finally { config.maxAgentConnections = previous; await stop(); }
+  });
+
+  it("settles outstanding probes when the gateway closes", async () => {
+    const { agent, key } = await createAgent("closing-agent");
+    const monitor = await prisma.monitor.create({ data: { name: "closing", url: "https://example.com", kind: "HTTP", agentId: agent.id } });
+    createdMonitors.push(monitor.id);
+    const { open, stop } = await startGateway();
+    const { socket, challenge } = open();
+    await within(authenticate(socket, agent.id, key.privateKey, challenge), "auth");
+    const task = nextMessage(socket);
+    const measurement = dispatchAgentProbe(monitor);
+    await within(task, "task");
+    await stop();
+    await expect(within(measurement, "settled")).resolves.toBeNull();
+  });
 });

@@ -74,4 +74,16 @@ describe("deterministic network analysis", () => {
     expect(result.findings[0].severity).toBe("CRITICAL");
     expect(result.assistance).toMatchObject({ enabled: false, status: "DISABLED", provider: null });
   });
+
+  it("keeps an earlier valid diagnostic when a newer run is unfinished or cancelled", () => {
+    const at = (minute: number) => new Date(new Date("2026-11-01T01:00:00.000Z").getTime() + minute * 60_000);
+    const tls = JSON.stringify({ kind: "TLS", authorized: true, hostnameMatched: true, certificate: { validityStatus: "VALID", daysRemaining: 3 } });
+    const diagnostics = [
+      { id: "valid", kind: "TLS", status: "COMPLETED", startedAt: at(0), resultJson: tls, errorCode: null },
+      { id: "cancelled", kind: "TLS", status: "CANCELLED", startedAt: at(1), resultJson: null, errorCode: "CANCELLED" },
+      { id: "running", kind: "TLS", status: "RUNNING", startedAt: at(2), resultJson: null, errorCode: null },
+    ];
+    const result = analyzeMonitor(fixture({ diagnostics }), at(-60), at(60));
+    expect(result.findings.find((item) => item.category === "TLS")?.evidence[0]?.id).toBe("valid");
+  });
 });
