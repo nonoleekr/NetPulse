@@ -1,0 +1,132 @@
+import { useEffect, useState } from "react";
+import { errorMessage, request } from "./api";
+import { AddMonitor } from "./components/AddMonitor";
+import { Agents } from "./components/Agents";
+import { Analysis } from "./components/Analysis";
+import { Diagnostics } from "./components/Diagnostics";
+import { MonitorCard } from "./components/MonitorCard";
+import type { History, Monitor } from "./types";
+import { useLiveUpdates } from "./useLiveUpdates";
+
+export function App() {
+  const [monitors, setMonitors] = useState<Monitor[]>([]);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [actionId, setActionId] = useState<string | null>(null);
+  const [historyHours, setHistoryHours] = useState("24");
+  const [history, setHistory] = useState<Record<string, History>>({});
+  const [historyError, setHistoryError] = useState("");
+
+  const load = async () => {
+    const data = await request<Monitor[]>("/monitors");
+    setMonitors(data);
+    return data;
+  };
+  const loadMonitor = async (monitorId: string) => {
+    try {
+      const data = await request<Monitor>(`/monitors/${monitorId}`);
+      setMonitors((current) => current.some((monitor) => monitor.id === monitorId)
+        ? current.map((monitor) => monitor.id === monitorId ? data : monitor)
+        : [...current, data]);
+    } catch (loadError) {
+      setError(errorMessage(loadError, "Could not refresh monitor."));
+    }
+  };
+  const loadHistory = async (monitorId: string) => {
+    try {
+      const data = await request<History>(`/monitors/${monitorId}/history?hours=${historyHours}`);
+      setHistory((current) => ({ ...current, [monitorId]: data }));
+    } catch (loadError) {
+      setHistoryError(errorMessage(loadError, "Could not load history."));
+    }
+  };
+
+  useEffect(() => {
+    let disposed = false;
+    setLoading(true);
+    setError("");
+    void load()
+      .then((data) => Promise.all(data.map((monitor) => loadHistory(monitor.id))))
+      .catch((loadError) => {
+        if (!disposed) setError(errorMessage(loadError, "Could not load monitors."));
+      })
+      .finally(() => { if (!disposed) setLoading(false); });
+    return () => { disposed = true; };
+  }, [historyHours]);
+
+  const connectionStatus = useLiveUpdates({
+    onOpen: load,
+    onMonitorChanged: (monitorId) => {
+      void loadMonitor(monitorId);
+      void loadHistory(monitorId);
+    },
+  });
+
+  async function updateMonitor(monitor: Monitor, enabled: boolean) {
+    setActionId(monitor.id);
+    setError("");
+    try {
+      await request(`/monitors/${monitor.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ enabled }),
+      });
+      await loadMonitor(monitor.id);
+    } catch (actionError) {
+      setError(errorMessage(actionError, "Could not update monitor."));
+    } finally {
+      setActionId(null);
+    }
+  }
+
+  async function deleteMonitor(monitor: Monitor) {
+    if (!window.confirm(`Delete "${monitor.name}" and its history? This cannot be undone.`)) return;
+    setActionId(monitor.id);
+    try {
+      await request(`/monitors/${monitor.id}`, { method: "DELETE" });
+      setMonitors((current) => current.filter((item) => item.id !== monitor.id));
+      setHistory((current) => {
+        const next = { ...current };
+        delete next[monitor.id];
+        return next;
+      });
+    } catch (actionError) {
+      setError(errorMessage(actionError, "Could not delete monitor."));
+    } finally {
+      setActionId(null);
+    }
+  }
+
+  return <main>
+    <header>
+      <p className="eyebrow">NETPULSE / OPERATIONS</p>
+      <h1>Know when the network changes.</h1>
+      <p className="subtitle">Real HTTP, TCP, and ICMP monitoring with outage history.</p>
+      <span className={`connection ${connectionStatus}`} role="status" aria-live="polite">
+        <span className="status-dot" aria-hidden="true" />{connectionStatus === "live" ? "Live updates" : connectionStatus === "reconnecting" ? "Reconnecting" : "Offline"}
+      </span>
+    </header>
+    <AddMonitor onCreated={load} onError={setError}>
+      {error && <p className="error" role="alert">{error}</p>}
+    </AddMonitor>
+    <Diagnostics monitors={monitors} />
+    <Analysis />
+    <Agents monitors={monitors} onMonitorsChanged={load} />
+    <div className="content-heading"><div><p className="section-kicker">Fleet view</p><h2>Monitors</h2></div><span className="muted">{monitors.length} configured</span></div>
+    <section className="grid" aria-live="polite">
+      {loading && <div className="empty"><strong>Loading monitors…</strong><span>Connecting to the local API.</span></div>}
+      {!loading && !monitors.length && <div className="empty"><strong>No monitors yet</strong><span>Add a real HTTP, TCP, or ICMP target above to begin collecting measurements.</span></div>}
+      {!loading && monitors.map((monitor) => <MonitorCard
+        key={monitor.id}
+        monitor={monitor}
+        history={history[monitor.id]}
+        historyHours={historyHours}
+        historyError={historyError}
+        busy={actionId === monitor.id}
+        onHistoryHoursChange={setHistoryHours}
+        onToggle={() => void updateMonitor(monitor, !monitor.enabled)}
+        onDelete={() => void deleteMonitor(monitor)}
+      />)}
+    </section>
+  </main>;
+}
