@@ -73,7 +73,13 @@ router.post("/api/admin/agents/:id/rotation-tokens", async (request, response) =
   if (!agent || agent.status === "REVOKED") { response.status(404).json({ error: { code: "AGENT_NOT_FOUND", message: "Active agent not found" } }); return; }
   const token = createEnrollmentSecret();
   const expiresAt = new Date(Date.now() + config.enrollmentTtlMs);
-  await prisma.agentEnrollmentToken.create({ data: { tokenHash: hashSecret(token), expiresAt, purpose: "ROTATE", agentId: agent.id } });
+  // Stop accepting the old key now, in case it is being replaced because someone else has it.
+  const rotating = await prisma.$transaction(async (transaction) => {
+    const updated = await transaction.agent.updateMany({ where: { id: agent.id, status: { notIn: ["SUSPENDED", "REVOKED"] } }, data: { status: "ROTATING", sessionGeneration: { increment: 1 } } });
+    if (updated.count) await transaction.agentEnrollmentToken.create({ data: { tokenHash: hashSecret(token), expiresAt, purpose: "ROTATE", agentId: agent.id } });
+    return updated.count > 0;
+  });
+  if (!rotating) { response.status(409).json({ error: { code: "AGENT_SUSPENDED", message: "Activate the agent before replacing its key" } }); return; }
   disconnectAgent(agent.id, "Credential rotation requested");
   response.status(201).json({ data: { token, expiresAt } });
 });

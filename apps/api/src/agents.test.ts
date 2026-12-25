@@ -181,8 +181,15 @@ describe("agent enrollment and protocol", () => {
     const gateway = createAgentGateway(server);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const url = `ws://127.0.0.1:${(server.address() as AddressInfo).port}/agent/ws`;
-    return { gateway, open: () => { const socket = new WebSocket(url); return { socket, challenge: nextMessage(socket), closed: new Promise<number>((resolve) => socket.once("close", resolve)) }; }, stop: async () => { await gateway.close(); await new Promise<void>((resolve) => server.close(() => resolve())); } };
+    return { gateway, url, open: () => { const socket = new WebSocket(url); return { socket, challenge: nextMessage(socket), closed: new Promise<number>((resolve) => socket.once("close", resolve)) }; }, stop: async () => { await gateway.close(); await new Promise<void>((resolve) => server.close(() => resolve())); } };
   }
+
+  it("refuses a connection opened by a web page", async () => {
+    const { url, stop } = await startGateway();
+    const socket = new WebSocket(url, { origin: "http://localhost:5173" });
+    await expect(within(new Promise((_resolve, reject) => { socket.once("error", reject); }), "page connection")).rejects.toThrow("socket hang up");
+    await stop();
+  });
 
   it.each(["REVOKED", "SUSPENDED"])("does not let a rotation token restore a %s agent", async (status) => {
     const { agent } = await createAgent("disabled-agent");
@@ -190,6 +197,34 @@ describe("agent enrollment and protocol", () => {
     await prisma.agent.update({ where: { id: agent.id }, data: { status } });
     expect((await request(app).post("/api/agent-enrollment").send(body)).status).toBe(401);
     expect(await prisma.agent.findUniqueOrThrow({ where: { id: agent.id } })).toMatchObject({ status, credentialVersion: 1 });
+  });
+
+  it("refuses the old key from the moment a rotation is requested", async () => {
+    const previous = config.adminToken;
+    config.adminToken = "fixture-admin-secret";
+    const { agent, key } = await createAgent("replaced-agent");
+    const { open, stop } = await startGateway();
+    const rotate = () => request(app).post(`/api/admin/agents/${agent.id}/rotation-tokens`).set("authorization", "Bearer fixture-admin-secret");
+    try {
+      const before = open();
+      await within(authenticate(before.socket, agent.id, key.privateKey, before.challenge), "auth before");
+      const rotation = await rotate();
+      expect(rotation.status).toBe(201);
+      createdTokenHashes.push(hashSecret(rotation.body.data.token));
+      expect(await within(before.closed, "old session close")).toBe(4003);
+
+      const again = open();
+      void authenticate(again.socket, agent.id, key.privateKey, again.challenge).catch(() => undefined);
+      expect(await within(again.closed, "old key refused")).toBe(4003);
+
+      const replacement = keys();
+      expect((await request(app).post("/api/agent-enrollment").send({ token: rotation.body.data.token, name: "replaced", platform: "test", version: "0.1.0", capabilities: ["HTTP"], publicKey: replacement.publicKey })).status).toBe(201);
+      const after = open();
+      await within(authenticate(after.socket, agent.id, replacement.privateKey, after.challenge), "new key auth");
+
+      await prisma.agent.update({ where: { id: agent.id }, data: { status: "SUSPENDED" } });
+      expect((await rotate()).status).toBe(409);
+    } finally { config.adminToken = previous; await stop(); }
   });
 
   it("ends a session that used the old key when a rotation completes", async () => {

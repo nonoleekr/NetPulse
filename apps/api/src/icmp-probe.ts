@@ -1,9 +1,10 @@
 import { spawn } from "node:child_process";
 import type { ProbeResult } from "./probe-types.js";
+import { validateHost } from "./target.js";
 
 function commandForPlatform() {
-  if (process.platform === "win32") return { command: "ping.exe", args: (host: string, timeoutMs: number) => ["-n", "1", "-w", String(timeoutMs), host] };
-  return { command: "ping", args: (host: string) => ["-c", "1", "-W", "1", host] };
+  if (process.platform === "win32") return { command: "ping.exe", args: (address: string, timeoutMs: number) => ["-n", "1", "-w", String(timeoutMs), address] };
+  return { command: "ping", args: (address: string) => ["-c", "1", "-W", "1", "--", address] };
 }
 
 export function parseIcmpLatency(output: string) {
@@ -11,11 +12,23 @@ export function parseIcmpLatency(output: string) {
   return match ? Math.round(Number(match[1])) : null;
 }
 
-export function probeIcmp(host: string, timeoutMs: number): Promise<ProbeResult> {
+export async function probeIcmp(host: string, timeoutMs: number): Promise<ProbeResult> {
+  let address: string;
+  try {
+    // Checked on every run, because the settings or the name's address may have changed.
+    [{ address }] = await validateHost(host);
+  } catch (error) {
+    return {
+      success: false,
+      latencyMs: null,
+      errorCode: "DNS_ERROR",
+      errorMessage: error instanceof Error ? error.message : "The target could not be resolved",
+    };
+  }
   const started = performance.now();
   const { command, args } = commandForPlatform();
   return new Promise((resolve) => {
-    const child = spawn(command, args(host, timeoutMs), { shell: false, windowsHide: true });
+    const child = spawn(command, args(address, timeoutMs), { shell: false, windowsHide: true });
     let output = "";
     let settled = false;
     const timer = setTimeout(() => {

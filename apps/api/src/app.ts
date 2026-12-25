@@ -11,6 +11,7 @@ import type { NextFunction, Request, Response } from "express";
 import { logger } from "./logger.js";
 import { runDiagnostic } from "./diagnostics.js";
 import { agentRouter } from "./agent-routes.js";
+import { requireLocalRequest } from "./local-requests.js";
 import { getNetworkAnalysis } from "./analysis-service.js";
 
 const commonInput = {
@@ -57,6 +58,7 @@ app.use((_request, response, next) => {
   response.setHeader("Content-Security-Policy", "default-src 'self'; connect-src 'self' http://localhost:4000 ws://localhost:4000");
   next();
 });
+app.use(requireLocalRequest);
 app.use((request, response, next) => {
   const now = Date.now();
   const key = request.ip || request.socket.remoteAddress || "unknown";
@@ -241,7 +243,7 @@ app.get("/api/monitors/:id/history", async (request, response) => {
 });
 
 app.post("/api/monitors", async (request, response) => {
-  const parsed = monitorInput.safeParse({ kind: request.body.kind ?? "HTTP", ...request.body });
+  const parsed = monitorInput.safeParse({ kind: "HTTP", ...request.body });
   if (!parsed.success) {
     response.status(400).json({ error: { code: "VALIDATION_ERROR", message: parsed.error.issues[0]?.message ?? "Invalid monitor" } });
     return;

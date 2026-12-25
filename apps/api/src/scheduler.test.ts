@@ -31,6 +31,8 @@ vi.mock("./db.js", () => ({
         };
       }),
     },
+    diagnosticRun: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    agentTask: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     outage: {
       findFirst: vi.fn().mockResolvedValue(null),
       create: vi.fn(),
@@ -64,13 +66,19 @@ describe("measurement persistence and events", () => {
     expect(observedPersisted).toBe(true);
   });
 
-  it("prunes measurements and only closed outages", async () => {
+  it("prunes old records and only closed outages", async () => {
     const { pruneHistory } = await import("./scheduler.js");
     const now = new Date("2026-11-30T00:00:00.000Z");
     await pruneHistory(now);
     const { prisma } = await import("./db.js");
     expect(prisma.measurement.deleteMany).toHaveBeenCalledWith({
       where: { completedAt: { lt: new Date("2026-10-31T00:00:00.000Z") } },
+    });
+    expect(prisma.diagnosticRun.deleteMany).toHaveBeenCalledWith({
+      where: { startedAt: { lt: new Date("2026-10-31T00:00:00.000Z") } },
+    });
+    expect(prisma.agentTask.deleteMany).toHaveBeenCalledWith({
+      where: { issuedAt: { lt: new Date("2026-10-31T00:00:00.000Z") } },
     });
     expect(prisma.outage.deleteMany).toHaveBeenCalledWith({
       where: { endedAt: { not: null, lt: new Date("2026-10-31T00:00:00.000Z") } },
