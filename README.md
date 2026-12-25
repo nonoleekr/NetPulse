@@ -36,6 +36,19 @@ NetPulse is designed for:
 
 It is currently a single-user application intended to run on `localhost`. Milestone 8.3 adds an authenticated loopback agent prototype; hosted and cross-device monitoring remain unsupported until TLS transport is implemented and verified.
 
+## Try the demo
+
+The demo runs the dashboard on made-up data, with no database or API:
+
+```powershell
+npm ci
+npm run demo
+```
+
+Open <http://localhost:5174>. New to networking? Read [How NetPulse works, in plain language](./docs/learn/how-netpulse-works.md) alongside it.
+
+`npm run build:demo` writes the demo to `apps/web/dist-demo` as plain files that any static web host can serve. It contains no API, so sharing it does not expose the monitoring API, which must stay local. Agent management is left out.
+
 ## Portfolio evidence
 
 These screenshots were captured from the running application using isolated

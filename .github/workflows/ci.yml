@@ -27,6 +27,7 @@ jobs:
       - run: npm test
       - run: npm run lint
       - run: npm run build
+      - run: npm run build:demo
       - run: docker build --target api -t netpulse-api:ci .
       - run: docker build --target web -t netpulse-web:ci .
       - run: npm audit --omit=dev --audit-level=high

@@ -20,12 +20,15 @@
     "db:migrate": "npm run db:migrate -w apps/api",
     "build:contracts": "npm run build -w packages/contracts",
     "e2e": "npm run build && playwright test",
-    "e2e:install": "playwright install chromium"
+    "e2e:install": "playwright install chromium",
+    "demo": "npm run build:contracts && npm run dev:demo -w apps/web",
+    "build:demo": "npm run build:contracts && npm run build:demo -w apps/web"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"
   },
   "overrides": {
-    "effect": "^3.22.6"
+    "effect": "^3.22.6",
+    "mysql2": "^3.27.0"
   }
 }

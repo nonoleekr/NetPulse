@@ -6,7 +6,9 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "tsc --noEmit",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "dev:demo": "vite --mode demo --port 5174 --strictPort",
+    "build:demo": "tsc -b && vite build --mode demo --base ./ --outDir dist-demo --emptyOutDir"
   },
   "dependencies": {
     "@vitejs/plugin-react": "^4.7.0",

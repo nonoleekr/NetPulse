@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { errorMessage, request } from "./api";
+import { errorMessage, isDemo, request } from "./api";
 import { AddMonitor } from "./components/AddMonitor";
 import { Agents } from "./components/Agents";
 import { Analysis } from "./components/Analysis";
@@ -103,6 +103,7 @@ export function App() {
   }
 
   return <main>
+    {isDemo && <p className="demo-note" role="note"><strong>Demo.</strong> Every name and number here is made up. No real checks run, and your changes disappear when you reload.</p>}
     <header>
       <p className="eyebrow">NETPULSE / OPERATIONS</p>
       <h1>Know when the network changes.</h1>
@@ -116,7 +117,7 @@ export function App() {
     </AddMonitor>
     <Diagnostics monitors={monitors} />
     <Analysis />
-    <Agents monitors={monitors} onMonitorsChanged={load} />
+    {!isDemo && <Agents monitors={monitors} onMonitorsChanged={load} />}
     <div className="content-heading"><div><p className="section-kicker">Fleet view</p><h2>Monitors</h2></div><span className="muted">{monitors.length} configured</span></div>
     <section className="grid" aria-live="polite">
       {loading && <div className="empty"><strong>Loading monitors…</strong><span>Connecting to the local API.</span></div>}
