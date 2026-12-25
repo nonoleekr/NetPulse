@@ -41,7 +41,7 @@ export type History = {
 export type Agent = {
   id: string;
   name: string;
-  status: "ENROLLED" | "ONLINE" | "OFFLINE" | "SUSPENDED" | "REVOKED";
+  status: "ENROLLED" | "ONLINE" | "OFFLINE" | "ROTATING" | "SUSPENDED" | "REVOKED";
   platform: string;
   version: string;
   capabilities: Array<"HTTP" | "TCP" | "ICMP">;

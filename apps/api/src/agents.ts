@@ -21,7 +21,8 @@ const resultSchema = z.object({
 }).strict();
 
 type Session = { socket: WebSocket; sessionId: string; generation: number; capabilities: Set<AgentCapability>; lastSequence: number };
-const disabledStatuses = ["SUSPENDED", "REVOKED"];
+// A ROTATING agent waits for its new key, so its old key no longer works.
+const disabledStatuses = ["ROTATING", "SUSPENDED", "REVOKED"];
 const sessions = new Map<string, Session>();
 const pending = new Map<string, { resolve: (value: Awaited<ReturnType<typeof prisma.measurement.create>> | null) => void; timer: NodeJS.Timeout }>();
 

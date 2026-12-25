@@ -23,7 +23,8 @@ async function probeHttp(task: AgentProbeTask, signal: AbortSignal, allowLoopbac
     }, (response) => {
       const status = response.statusCode ?? 0;
       const location = response.headers.location;
-      response.resume();
+      // Only the status and location are used, so stop here instead of downloading the body.
+      response.destroy();
       if (location && [301, 302, 303, 307, 308].includes(status) && redirects < 3) {
         void (async () => probeHttp({ ...task, url: new URL(location, target.url).toString() }, signal, allowLoopback, redirects + 1))().then(resolve, (error) => resolve(failure(error, started)));
         return;
@@ -56,10 +57,11 @@ async function probeTcp(task: AgentProbeTask, signal: AbortSignal, allowLoopback
 
 async function probeIcmp(task: AgentProbeTask, signal: AbortSignal, allowLoopback: boolean): Promise<AgentProbeResult> {
   const host = task.host ?? task.url;
-  await validateHost(host, allowLoopback);
+  // Ping gets the address that was checked: looking the name up again could give another one.
+  const { address } = await validateHost(host, allowLoopback);
   const started = performance.now();
   const timeoutSeconds = Math.max(1, Math.ceil(task.timeoutMs / 1000));
-  const args = process.platform === "win32" ? ["-n", "1", "-w", String(task.timeoutMs), host] : ["-c", "1", "-W", String(timeoutSeconds), host];
+  const args = process.platform === "win32" ? ["-n", "1", "-w", String(task.timeoutMs), address] : ["-c", "1", "-W", String(timeoutSeconds), "--", address];
   return new Promise((resolve) => execFile("ping", args, { timeout: task.timeoutMs + 500, signal, windowsHide: true }, (error) => resolve(error ? failure(error, started) : { success: true, latencyMs: elapsed(started) })));
 }
 

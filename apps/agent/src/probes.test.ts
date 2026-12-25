@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { lookup } from "node:dns/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -6,6 +7,7 @@ import type { AgentProbeTask } from "@netpulse/contracts";
 import { executeTask } from "./probes.js";
 
 vi.mock("node:dns/promises", () => ({ lookup: vi.fn() }));
+vi.mock("node:child_process", () => ({ execFile: vi.fn() }));
 
 const baseTask: AgentProbeTask = {
   id: "task", monitorId: "monitor", sessionGeneration: 1, kind: "HTTP", url: "", host: null, port: null, timeoutMs: 2_000,
@@ -43,6 +45,34 @@ describe("agent probe execution bounds", () => {
     const port = (server.address() as AddressInfo).port;
     const result = await executeTask({ ...baseTask, url: `http://127.0.0.1:${port}/` }, new AbortController().signal, true);
     expect(result).toMatchObject({ success: false, errorCode: "PROBE_FAILED" });
+  });
+
+  it("pings the address that was checked, not the name", async () => {
+    vi.mocked(lookup).mockResolvedValueOnce([{ address: "8.8.8.8", family: 4 }] as never);
+    vi.mocked(execFile).mockImplementationOnce(((_file: string, _args: string[], _options: object, done: (error: null) => void) => done(null)) as never);
+    const result = await executeTask({ ...baseTask, kind: "ICMP", host: "ping.test" }, new AbortController().signal);
+    expect(result.success).toBe(true);
+    const args = vi.mocked(execFile).mock.calls[0][1] as string[];
+    expect(args.at(-1)).toBe("8.8.8.8");
+    expect(args).not.toContain("ping.test");
+  });
+
+  it.each([200, 302])("stops downloading once it has the headers of a %s response", async (status) => {
+    let endlessClosed: Promise<void> | undefined;
+    const server = createServer((request, response) => {
+      if (request.url === "/end") { response.end("done"); return; }
+      endlessClosed = new Promise((resolve) => response.once("close", resolve));
+      response.writeHead(status, { location: "/end" });
+      const chunks = setInterval(() => response.write("x".repeat(1024)), 5);
+      response.once("close", () => clearInterval(chunks));
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as AddressInfo).port;
+    const controller = new AbortController();
+    const result = await executeTask({ ...baseTask, url: `http://127.0.0.1:${port}/` }, controller.signal, true);
+    expect(result).toMatchObject({ success: true, statusCode: 200 });
+    await endlessClosed;
   });
 
   it("settles at once when cancelled during a DNS lookup", async () => {

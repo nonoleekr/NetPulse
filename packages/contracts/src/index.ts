@@ -159,7 +159,7 @@ export type DiagnosticRun = {
 
 export const agentProtocolVersion = 1 as const;
 export type AgentCapability = "HTTP" | "TCP" | "ICMP";
-export type AgentLifecycleStatus = "ENROLLED" | "ONLINE" | "OFFLINE" | "SUSPENDED" | "REVOKED";
+export type AgentLifecycleStatus = "ENROLLED" | "ONLINE" | "OFFLINE" | "ROTATING" | "SUSPENDED" | "REVOKED";
 
 export type AgentIdentity = {
     id: string;

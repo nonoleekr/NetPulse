@@ -25,10 +25,13 @@ All notable changes to NetPulse are documented here.
 ### Security
 
 - The API now answers only requests addressed to this computer (or to the
-  `WEB_ORIGIN` host), and accepts changes only from pages served by it.
+  `WEB_ORIGIN` host), and refuses web pages from any other site.
 - The agent connection refuses web pages; only the agent program can open it.
 - Address checks use Node's `BlockList` and cover more IPv6 forms, including
   zoned, NAT64, 6to4, Teredo, and IPv4-compatible addresses.
+- Asking for a new agent key now stops the old key at once.
+- Ping checks validate the target on every run and ping the address they checked.
+- The agent no longer downloads response bodies that it doesn't use.
 - The Docker dashboard sends the same kind of security headers as the API, and
   its nginx base image moved to the current stable release line.
 

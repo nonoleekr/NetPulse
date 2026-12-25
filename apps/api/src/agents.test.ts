@@ -199,6 +199,34 @@ describe("agent enrollment and protocol", () => {
     expect(await prisma.agent.findUniqueOrThrow({ where: { id: agent.id } })).toMatchObject({ status, credentialVersion: 1 });
   });
 
+  it("refuses the old key from the moment a rotation is requested", async () => {
+    const previous = config.adminToken;
+    config.adminToken = "fixture-admin-secret";
+    const { agent, key } = await createAgent("replaced-agent");
+    const { open, stop } = await startGateway();
+    const rotate = () => request(app).post(`/api/admin/agents/${agent.id}/rotation-tokens`).set("authorization", "Bearer fixture-admin-secret");
+    try {
+      const before = open();
+      await within(authenticate(before.socket, agent.id, key.privateKey, before.challenge), "auth before");
+      const rotation = await rotate();
+      expect(rotation.status).toBe(201);
+      createdTokenHashes.push(hashSecret(rotation.body.data.token));
+      expect(await within(before.closed, "old session close")).toBe(4003);
+
+      const again = open();
+      void authenticate(again.socket, agent.id, key.privateKey, again.challenge).catch(() => undefined);
+      expect(await within(again.closed, "old key refused")).toBe(4003);
+
+      const replacement = keys();
+      expect((await request(app).post("/api/agent-enrollment").send({ token: rotation.body.data.token, name: "replaced", platform: "test", version: "0.1.0", capabilities: ["HTTP"], publicKey: replacement.publicKey })).status).toBe(201);
+      const after = open();
+      await within(authenticate(after.socket, agent.id, replacement.privateKey, after.challenge), "new key auth");
+
+      await prisma.agent.update({ where: { id: agent.id }, data: { status: "SUSPENDED" } });
+      expect((await rotate()).status).toBe(409);
+    } finally { config.adminToken = previous; await stop(); }
+  });
+
   it("ends a session that used the old key when a rotation completes", async () => {
     const { agent, key } = await createAgent("rotating-agent");
     const { open, stop } = await startGateway();

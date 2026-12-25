@@ -62,6 +62,15 @@ describe("health", () => {
       expect(response.body.error.code).toBe("ORIGIN_NOT_ALLOWED");
     });
 
+    it("refuses reads from another site, before they count towards the request limit", async () => {
+      const fromPage = await request(app).get("/api/monitors").set("Origin", "https://example.com");
+      const fromImage = await request(app).get("/api/monitors").set("Sec-Fetch-Site", "cross-site");
+      expect([fromPage.status, fromImage.status]).toEqual([403, 403]);
+      // 127.0.0.1 and localhost are different sites to a browser, but both are this computer.
+      const dashboard = await request(app).get("/api/monitors").set("Origin", "http://127.0.0.1:5173").set("Sec-Fetch-Site", "cross-site");
+      expect(dashboard.status).toBe(200);
+    });
+
     it.each([undefined, "http://localhost:5173", "http://127.0.0.1:9000"])("accepts changes when Origin is %s", async (origin) => {
       const call = request(app).post("/api/monitors/does-not-exist/probe");
       if (origin) call.set("Origin", origin);
