@@ -181,8 +181,15 @@ describe("agent enrollment and protocol", () => {
     const gateway = createAgentGateway(server);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const url = `ws://127.0.0.1:${(server.address() as AddressInfo).port}/agent/ws`;
-    return { gateway, open: () => { const socket = new WebSocket(url); return { socket, challenge: nextMessage(socket), closed: new Promise<number>((resolve) => socket.once("close", resolve)) }; }, stop: async () => { await gateway.close(); await new Promise<void>((resolve) => server.close(() => resolve())); } };
+    return { gateway, url, open: () => { const socket = new WebSocket(url); return { socket, challenge: nextMessage(socket), closed: new Promise<number>((resolve) => socket.once("close", resolve)) }; }, stop: async () => { await gateway.close(); await new Promise<void>((resolve) => server.close(() => resolve())); } };
   }
+
+  it("refuses a connection opened by a web page", async () => {
+    const { url, stop } = await startGateway();
+    const socket = new WebSocket(url, { origin: "http://localhost:5173" });
+    await expect(within(new Promise((_resolve, reject) => { socket.once("error", reject); }), "page connection")).rejects.toThrow("socket hang up");
+    await stop();
+  });
 
   it.each(["REVOKED", "SUSPENDED"])("does not let a rotation token restore a %s agent", async (status) => {
     const { agent } = await createAgent("disabled-agent");

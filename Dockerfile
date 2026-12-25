@@ -41,7 +41,7 @@ USER netpulse
 EXPOSE 4000
 ENTRYPOINT ["sh", "/app/docker/api-entrypoint.sh"]
 
-FROM nginx:1.27-alpine AS web
+FROM nginx:1.30-alpine AS web
 COPY --from=build /app/apps/web/dist /usr/share/nginx/html
 COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
 EXPOSE 80

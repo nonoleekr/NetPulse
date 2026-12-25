@@ -122,5 +122,7 @@ export function stopScheduler() {
 export async function pruneHistory(now = new Date()) {
   const cutoff = new Date(now.getTime() - config.retentionDays * 24 * 60 * 60 * 1000);
   await prisma.measurement.deleteMany({ where: { completedAt: { lt: cutoff } } });
+  await prisma.diagnosticRun.deleteMany({ where: { startedAt: { lt: cutoff } } });
+  await prisma.agentTask.deleteMany({ where: { issuedAt: { lt: cutoff } } });
   await prisma.outage.deleteMany({ where: { endedAt: { not: null, lt: cutoff } } });
 }

@@ -1,5 +1,5 @@
 import { lookup } from "node:dns/promises";
-import { isIP, type LookupFunction } from "node:net";
+import { BlockList, isIP, type LookupFunction } from "node:net";
 import { config } from "./config.js";
 
 const localAddresses = new Set(["127.0.0.1", "::1"]);
@@ -26,42 +26,26 @@ export function canonicalAddress(address: string) {
   try { return new URL(`http://[${address}]`).hostname.slice(1, -1); } catch { return address; }
 }
 
-function ipv4FromMappedIpv6(address: string) {
-  const normalized = address.toLowerCase();
-  if (!normalized.startsWith("::ffff:")) return null;
-  const suffix = normalized.slice("::ffff:".length);
-  if (suffix.includes(".")) return suffix;
-  const words = suffix.split(":");
-  if (words.length !== 2 || words.some((word) => !/^[0-9a-f]{1,4}$/.test(word))) return null;
-  const value = Number.parseInt(words[0], 16) * 0x10000 + Number.parseInt(words[1], 16);
-  return `${value >>> 24}.${(value >>> 16) & 0xff}.${(value >>> 8) & 0xff}.${value & 0xff}`;
+const privateIpv4Ranges: Array<[string, number]> = [
+  ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16],
+  ["172.16.0.0", 12], ["192.0.0.0", 16], ["192.168.0.0", 16], ["198.18.0.0", 15], ["224.0.0.0", 3],
+];
+const reservedIpv6Ranges: Array<[string, number]> = [
+  ["::", 96], ["64:ff9b:1::", 48], ["2001::", 32], ["2002::", 16],
+  ["fc00::", 7], ["fe80::", 10], ["fec0::", 10], ["ff00::", 8],
+];
+const blockedAddresses = new BlockList();
+for (const [network, prefix] of reservedIpv6Ranges) blockedAddresses.addSubnet(network, prefix, "ipv6");
+for (const [network, prefix] of privateIpv4Ranges) {
+  blockedAddresses.addSubnet(network, prefix, "ipv4");
+  // IPv6 can carry an IPv4 address in its last 32 bits: IPv4-mapped, and NAT64.
+  for (const carrier of ["::ffff:", "64:ff9b::"]) blockedAddresses.addSubnet(`${carrier}${network}`, 96 + prefix, "ipv6");
 }
 
+/** Anything that is not a plain IP address, such as one with a zone (`fe80::1%eth0`), counts as reserved. */
 function isPrivateOrReserved(address: string) {
-  if (address.includes(":")) {
-    const normalized = canonicalAddress(address).toLowerCase();
-    const mappedIpv4 = ipv4FromMappedIpv6(normalized);
-    if (mappedIpv4) return isPrivateOrReserved(mappedIpv4);
-    return normalized === "::"
-      || normalized === "::1"
-      || normalized.startsWith("ff")
-      || normalized.startsWith("fc")
-      || normalized.startsWith("fd")
-      || /^fe[89ab]/.test(normalized);
-  }
-
-  const octets = address.split(".").map(Number);
-  const [first, second] = octets;
-  return first === 0
-    || first === 10
-    || (first === 100 && second >= 64 && second <= 127)
-    || first === 127
-    || (first === 169 && second === 254)
-    || (first === 172 && second >= 16 && second <= 31)
-    || (first === 192 && second === 0)
-    || (first === 192 && second === 168)
-    || (first === 198 && (second === 18 || second === 19))
-    || first >= 224;
+  const family = address.includes("%") ? 0 : isIP(address);
+  return !family || blockedAddresses.check(address, family === 6 ? "ipv6" : "ipv4");
 }
 
 export async function validateHost(host: string) {

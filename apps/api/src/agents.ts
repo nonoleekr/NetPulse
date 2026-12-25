@@ -99,6 +99,8 @@ export function createAgentGateway(server: HttpServer) {
   const websocketServer = new WebSocketServer({ noServer: true, maxPayload: config.maxAgentPayloadBytes });
   const upgrade = (request: IncomingMessage, socket: Duplex, head: Buffer) => {
     if (upgradePath(request) !== websocketPaths.agent) return;
+    // Only browsers send Origin, and the agent is not one.
+    if (request.headers.origin !== undefined) { socket.destroy(); return; }
     if (!isLoopbackAddress(request.socket.remoteAddress) || websocketServer.clients.size >= config.maxAgentConnections) { socket.destroy(); return; }
     websocketServer.handleUpgrade(request, socket, head, (client) => websocketServer.emit("connection", client, request));
   };

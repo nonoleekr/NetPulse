@@ -43,5 +43,9 @@ The AI interface is disabled by default and has no configured provider or networ
 - The general API remains unauthenticated and must bind to localhost or stay behind the trusted-host Docker boundary.
 - Agent administrative routes additionally require a configured bearer token, but that does not make the rest of the API public-safe.
 - CORS and WebSocket Origin validation are browser controls, not authentication.
+- `local-requests.ts` guards the API against other web pages open in the same
+  browser. It checks two headers that a page cannot fake: `Host` (which address
+  the browser thinks it is calling) must be this computer or the `WEB_ORIGIN`
+  host, and on changes `Origin` (which page sent the request) must be a local page.
 - Monitoring targets and diagnostic output are untrusted input. React escaping, structured contracts, bounds, and target validation remain mandatory.
 - No application component can execute arbitrary agent commands or AI-generated remediation.

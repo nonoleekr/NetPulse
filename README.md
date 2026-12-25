@@ -541,7 +541,7 @@ vulnerabilities.
   an authenticated TLS reverse proxy.
 - The recommended first version is `v0.1.0`; see [`CHANGELOG.md`](./CHANGELOG.md)
   and [`docs/release-checklist.md`](./docs/release-checklist.md).
-- Closed measurements and outages older than `RETENTION_DAYS` (30 by default) are removed hourly; active outages are preserved until recovery.
+- Measurements, closed outages, diagnostic runs, and agent tasks older than `RETENTION_DAYS` (30 by default) are removed hourly; active outages are preserved until recovery.
 - The API emits JSON logs with request IDs; `API_RATE_LIMIT` defaults to 120 requests per minute per client address.
 - Startup and shutdown failures are logged as `server.startup_failed` or `server.shutdown_failed`; request failures include the response request ID.
 - For diagnostics, run `npm run dev:api` and query `Invoke-RestMethod http://127.0.0.1:4000/api/health` from PowerShell.
