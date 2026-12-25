@@ -185,7 +185,7 @@ app.get("/api/monitors/:id/history", async (request, response) => {
     const [measurements, outages, totalMeasurements, failedMeasurements, latencyStatistics] = await Promise.all([
       prisma.measurement.findMany({
         where: { monitorId: monitor.id, completedAt: { gte: from } },
-        orderBy: { completedAt: "asc" },
+        orderBy: { completedAt: "desc" },
         skip,
         take: parsed.data.pageSize,
       }),
@@ -194,7 +194,7 @@ app.get("/api/monitors/:id/history", async (request, response) => {
           monitorId: monitor.id,
           OR: [{ endedAt: null }, { endedAt: { gte: from } }],
         },
-        orderBy: { startedAt: "asc" },
+        orderBy: { startedAt: "desc" },
         take: 500,
       }),
       prisma.measurement.count({ where: { monitorId: monitor.id, completedAt: { gte: from } } }),
@@ -206,6 +206,9 @@ app.get("/api/monitors/:id/history", async (request, response) => {
         _max: { latencyMs: true },
       }),
     ]);
+    // Queried newest first, so the limits drop old records. Charts read left to right.
+    measurements.reverse();
+    outages.reverse();
     const completedProbes = totalMeasurements;
     const failedProbes = failedMeasurements;
     const windowEnd = to;
