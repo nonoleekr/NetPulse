@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { WebSocketEvent } from "@netpulse/contracts";
-import { websocketUrl } from "./api";
+import { isDemo, websocketUrl } from "./api";
 
 export type ConnectionStatus = "live" | "reconnecting" | "offline";
 type Handlers = { onOpen: () => Promise<unknown>; onMonitorChanged: (monitorId: string) => void };
@@ -13,6 +13,15 @@ export function useLiveUpdates(latest: Handlers) {
 
   useEffect(() => {
     let disposed = false;
+    if (isDemo) {
+      let stop: (() => void) | undefined;
+      void import("./demo/server").then(({ startDemoUpdates }) => {
+        if (disposed) return;
+        stop = startDemoUpdates((monitorId) => handlers.current.onMonitorChanged(monitorId));
+        setConnectionStatus("live");
+      });
+      return () => { disposed = true; stop?.(); };
+    }
     let socket: WebSocket | undefined;
     let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
     let reconnectAttempt = 0;

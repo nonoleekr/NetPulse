@@ -1,3 +1,6 @@
+/** True in the sample-data demo (`npm run demo`). The code for it is left out of the normal build. */
+export const isDemo = import.meta.env.MODE === "demo";
+
 const isViteDevelopment = window.location.port === "5173";
 const api = isViteDevelopment ? "http://localhost:4000/api" : "/api";
 export const websocketUrl = isViteDevelopment
@@ -5,6 +8,7 @@ export const websocketUrl = isViteDevelopment
   : `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}/ws`;
 
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  if (isDemo) return (await import("./demo/server")).demoRequest(path, init) as Promise<T>;
   let response: Response;
   try {
     response = await fetch(`${api}${path}`, init);
