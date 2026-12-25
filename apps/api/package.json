@@ -6,11 +6,12 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
-    "test": "vitest run",
+    "test": "vitest run src --maxWorkers=1",
     "lint": "tsc --noEmit -p tsconfig.json",
     "db:generate": "prisma generate",
     "db:deploy": "prisma migrate deploy",
-    "db:migrate": "prisma migrate dev --name init"
+    "db:check": "prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code",
+    "db:migrate": "prisma migrate dev"
   },
   "dependencies": {
     "@netpulse/contracts": "*",

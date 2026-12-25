@@ -2,12 +2,19 @@
 
 Local-first network monitoring for developers who want to understand the reliability of the services they depend on.
 
-> **Current status:** Milestones 1 through 7 are implemented on the development branch. NetPulse monitors HTTP(S), TCP, and ICMP targets, stores real measurements in SQLite, tracks outages, shows selectable history, and includes local security/operational hardening, Docker packaging, CI verification, and release documentation. Public deployment remains out of scope.
+> **Current status:** Milestone 8.4 is the final planned milestone. NetPulse includes local monitoring, bounded diagnostics, an authenticated loopback agent prototype, and deterministic evidence-based analysis. Development is temporarily paused; public and cross-device deployment remain out of scope.
 
 Security review status is documented in [`docs/security-audit.md`](./docs/security-audit.md).
 The application is suitable for local development and local Docker use only;
-public release remains blocked by the absence of authentication, TLS, and
-public-deployment controls.
+public release remains blocked by incomplete general API authentication, TLS,
+and public-deployment controls.
+
+## v0.1.0 release format
+
+`v0.1.0` is a source-based GitHub release. It does not include a separately
+uploaded binary or a published container image. Install it by cloning the
+repository and following either the Windows development setup or the Docker
+Compose setup below; Docker builds the images locally from the tagged source.
 
 ## Project Overview
 
@@ -27,7 +34,7 @@ NetPulse is designed for:
 - Developers building a small personal or portfolio monitoring tool.
 - Anyone who wants a transparent, local alternative to a hosted monitoring service during development.
 
-It is currently a single-user application intended to run on `localhost`. It does not provide hosted monitoring or remote agents.
+It is currently a single-user application intended to run on `localhost`. Milestone 8.3 adds an authenticated loopback agent prototype; hosted and cross-device monitoring remain unsupported until TLS transport is implemented and verified.
 
 ## Portfolio evidence
 
@@ -53,11 +60,13 @@ The long-term vision is a practical network monitoring dashboard with multiple p
 | Updates | REST is authoritative; WebSocket notifications trigger targeted reloads and reconnect sync | Broader real-time event coverage |
 | Reliability | Per-monitor scheduling, one in-flight probe, and persisted outage transitions | Maintenance windows and alert policies |
 | Operations | Local Windows development workflow | CI, Docker, and deployment documentation |
+| Agents | Authenticated loopback prototype with HTTP/TCP/ICMP capability controls | Verified TLS transport before cross-device use |
+| Analysis | Deterministic, evidence-linked health findings and baseline comparisons | Optional local-model assistance only after separate approval |
 | Notifications | Not available | Alerting and notification channels |
 
 Only the current implementation described below should be treated as available.
 
-## Current Status: Milestone 7
+## Current Status: Milestone 8.4 — Temporarily Paused
 
 Milestone 1 delivers the smallest runnable HTTP monitoring vertical slice:
 
@@ -136,6 +145,22 @@ Milestone 7 adds:
   reproducible release documentation.
 - A recommended `v0.1.0` changelog and release checklist.
 
+Milestone 8.3 adds:
+
+- A standalone TypeScript agent with outbound WebSocket sessions, bounded reconnects, heartbeats, and restricted HTTP/TCP/ICMP tasks.
+- Short-lived, single-use hashed enrollment tokens and unique Ed25519 agent credentials with rotation, suspension, and revocation.
+- Capability-aware monitor assignment, correlated remote results, source attribution, duplicate-session replacement, and stale/duplicate-result rejection.
+- A bearer-protected Agent Management dashboard. Plaintext enrollment and agent transport are accepted on loopback only; cross-device operation is deliberately rejected.
+
+Milestone 8.4 adds:
+
+- A read-only deterministic analysis engine for measurements, outages, DNS, HTTP, TLS, and local/agent attribution.
+- Explicit sample thresholds, latency baseline comparisons, severity, evidence-quality labels, and supporting record IDs/timestamps.
+- Clear separation between observations, possible explanations, confirmed findings, and recommended troubleshooting steps.
+- An accessible Analysis dashboard with insufficient-data and AI-disabled states.
+- A disabled-by-default provider-independent AI boundary; no model, paid service, or outbound AI request is configured.
+- Final architecture, security, project-status, and future-roadmap documentation for a temporary development freeze.
+
 ## Tech Stack
 
 | Technology | Purpose |
@@ -169,7 +194,13 @@ flowchart LR
   API --> DB[(SQLite volume)]
   API --> Events[Typed event bus]
   Events --> Gateway
+  Agent[Loopback monitoring agent] -->|Outbound authenticated WebSocket| API
+  Scheduler -->|Capability-scoped tasks| Agent
+  API --> Analysis[Deterministic stored-evidence analysis]
+  Analysis --> DB
 ```
+
+See [`docs/architecture.md`](./docs/architecture.md) for trust boundaries and detailed data flow.
 
 In local development, Vite serves the dashboard on port 5173 and the API binds
 to `127.0.0.1:4000`. In Docker Compose, Nginx serves the dashboard on port 8080,
@@ -232,16 +263,18 @@ The application ignores this override in production and test-target validation r
 
 ### Initialize SQLite
 
-Generate the Prisma client and apply the initial migration:
+Generate the Prisma client and apply the committed migrations:
 
 ```powershell
 npm run db:generate
-npm run db:migrate
+npm run db:deploy
 ```
 
-`npm ci` is preferred for a clean checkout and is used by CI. If your npm
-installation blocks package lifecycle scripts, run `npm run db:generate`
-explicitly after installation before starting tests or the API.
+`npm ci` is preferred for a clean checkout and is used by CI. Do not use
+`--ignore-scripts`: `better-sqlite3` requires its native installation step. If
+your npm security policy blocks lifecycle scripts, review and approve the
+required project dependencies under that policy, rerun `npm ci`, and then run
+`npm run db:generate` explicitly before tests or the API.
 
 ### Start NetPulse
 
@@ -263,9 +296,32 @@ npm run dev:api
 npm run dev:web
 ```
 
+### Run the Milestone 8.3 loopback agent prototype
+
+Set a strong `NETPULSE_ADMIN_TOKEN` before starting the API. Enter the same token in the dashboard Agent Management section, select **Create enrollment**, and copy the one-time token. In another terminal:
+
+```powershell
+$env:NETPULSE_COORDINATOR_URL = "http://127.0.0.1:4000"
+$env:NETPULSE_ENROLLMENT_TOKEN = "PASTE_ONE_TIME_TOKEN"
+npm run dev -w apps/agent
+```
+
+After enrollment, remove `NETPULSE_ENROLLMENT_TOKEN`; the agent loads its private credential from `%USERPROFILE%\.netpulse\agent-credentials.json`. The file is created with restrictive permissions where the platform supports them. Do not copy this credential into source control or logs.
+
+This workflow is intentionally local-only. The coordinator rejects non-loopback enrollment and agent WebSocket connections, and the agent rejects non-loopback coordinator URLs. Cross-device instructions are withheld because authenticated TLS transport has not yet been implemented and verified.
+
 ### Docker Compose deployment
 
-Install Docker Desktop with the Linux container engine enabled, then run:
+Install Docker Desktop with the Linux container engine enabled, then clone the
+repository. Stay on `main`: the `v0.1.0` tag publishes the dashboard, which has
+no authentication, on every network interface.
+
+```powershell
+git clone https://github.com/nonoleekr/NetPulse.git
+Set-Location NetPulse
+```
+
+Then configure and build the local images:
 
 ```powershell
 Copy-Item .env.example .env
@@ -274,7 +330,8 @@ docker compose ps
 docker compose logs -f api
 ```
 
-Open <http://localhost:8080>. The API is not published directly; Nginx proxies
+Open <http://localhost:8080>. The port is published on `127.0.0.1` only, because
+the general API has no authentication. The API is not published directly; Nginx proxies
 the dashboard's REST and WebSocket requests. SQLite is stored in the named
 `netpulse-data` volume and migrations run non-destructively when the API starts.
 Use `docker compose restart` to test recovery and `docker compose down` to stop
@@ -330,6 +387,10 @@ Measurements and completed outages remain in the SQLite database when the API re
 
 `GET /api/monitors/:id/history?hours=24&page=1&pageSize=200` returns bounded measurements, outage records, pagination metadata, and window statistics. `hours` accepts 1-720 and `pageSize` accepts 1-500. API timestamps are UTC ISO-8601 strings and are rendered in the browser's local timezone.
 
+### Analysis API
+
+`GET /api/analysis?hours=24` returns deterministic overall and per-monitor health, prioritized findings, evidence IDs/timestamps, baseline comparisons, and local/agent source counts. An optional bounded `monitorId` filters the result. `hours` accepts 1-720. The response discloses monitor or evidence truncation when configured query caps are reached. This endpoint reads stored records only; it never starts a probe or diagnostic.
+
 ## Development Roadmap
 
 - [x] **Milestone 1 — Secure HTTP monitoring MVP**
@@ -366,12 +427,21 @@ Measurements and completed outages remain in the SQLite database when the API re
   - [x] Multi-stage Docker and Compose packaging with persistent SQLite storage
   - [x] CI Docker-build, audit, test, lint, migration, and production-build checks
   - [x] Installation, backup/restore, changelog, and release checklist documentation
-  - [ ] Approve a software license
-- [ ] **Future — Browser verification**
-  - [ ] Browser end-to-end workflow
+  - [x] MIT license and local-only `v0.1.0` GitHub release
+- [x] **Milestone 8 — Advanced diagnostics and analysis foundation**
+  - [x] Milestone 8.1: typed, persisted DNS and Windows-first route diagnostics
+  - [x] Bounded execution, cancellation, output limits, and platform capability reporting
+  - [x] Milestone 8.2: safe TLS certificate inspection and advanced HTTP diagnostics
+  - [x] Milestone 8.3: least-privilege authenticated loopback agent protocol and management prototype
+  - [ ] Verified TLS transport and deployment authentication before cross-device agents
+  - [x] Milestone 8.4: evidence-first deterministic analysis and project finalization
+  - [x] AI remains optional and disabled; provider integration deferred pending privacy/security approval
+- [x] **Temporary development freeze**
+  - [x] Final architecture, status, security, and future-roadmap documentation
+  - [x] No additional feature milestone begins without explicit approval
 - [ ] **Future — Alerts and scale**
   - [ ] Notifications, maintenance windows, and escalation
-  - [ ] Remote probe agents and multi-region monitoring
+  - [ ] Multi-region monitoring after authenticated agent enrollment
   - [ ] Larger-scale storage and authenticated deployments
 
 ## Project Structure
@@ -385,15 +455,23 @@ Measurements and completed outages remain in the SQLite database when the API re
 │   │   │   └── schema.prisma     Database schema
 │   │   └── src
 │   │       ├── app.ts            Express routes and validation
+│   │       ├── analysis.ts       Pure deterministic rule engine
+│   │       ├── analysis-service.ts Bounded stored-evidence queries
+│   │       ├── analysis-ai.ts    Disabled provider interface and redaction
 │   │       ├── config.ts         Environment configuration
 │   │       ├── db.ts             Prisma client
 │   │       ├── probe.ts          HTTP probe implementation
 │   │       ├── tcp-probe.ts      TCP connection probe
 │   │       ├── icmp-probe.ts     System ping integration
 │   │       ├── probe-types.ts    Shared probe result types
+│   │       ├── diagnostics.ts    Persisted on-demand diagnostic orchestration
+│   │       ├── tls-diagnostic.ts Bounded TLS certificate inspection
+│   │       ├── http-diagnostic.ts Redirect-safe HTTP timing diagnostics
 │   │       ├── scheduler.ts      Scheduled monitor execution
 │   │       ├── target.ts         URL, DNS, and SSRF validation
 │   │       └── server.ts         API startup and shutdown
+│   ├── agent
+│   │   └── src                   Outbound session, probes, target validation
 │   └── web
 │       └── src
 │           ├── main.tsx          React dashboard
@@ -411,12 +489,17 @@ Run these from the repository root:
 npm test
 npm run lint
 npm run build
+npm run e2e
+npm audit --omit=dev --audit-level=high
+npm audit --audit-level=high
 ```
 
-The current suite includes 35 passing API, configuration, target-validation,
+The current suite includes 73 API and 5 agent tests covering configuration, target-validation,
 HTTP/TCP/ICMP probe, outage-state, scheduler-ordering, WebSocket, and
-operational-resilience tests. The production build creates the API output in
-`apps/api/dist` and the frontend output in `apps/web/dist`.
+operational-resilience behavior plus agent enrollment, authentication, session replacement, result correlation, SSRF controls, analysis rules, evidence contracts, redaction, and AI-disabled behavior. Six deterministic Playwright workflows cover
+monitor lifecycle, real local HTTP and TLS diagnostic rendering, protected agent enrollment UI, and deterministic analysis rendering. The
+production build creates the API output in `apps/api/dist` and the frontend
+output in `apps/web/dist`.
 
 The CI workflow runs these checks plus Docker image builds and
 `npm audit --omit=dev --audit-level=high`. Prisma 7 uses the
@@ -427,11 +510,15 @@ vulnerabilities.
 
 - Probe behavior depends on the target network: firewalls can block TCP or ICMP even when HTTP works.
 - The application is local-only and has no authentication or multi-user support.
+- Agent administration has a separate bearer-token boundary, but the general monitoring API remains unauthenticated and localhost-only.
+- Agent enrollment and transport are loopback-only in Milestone 8.3. Cross-device use requires a future verified TLS design; do not bypass the address checks.
+- Analysis uses transparent fixed thresholds and bounded recent samples; it is advisory and cannot prove root cause.
+- AI assistance is disabled. No external or local model integration is included in the verified application.
 - WebSocket notifications are implemented, but REST remains authoritative and is used to recover missed updates.
 - The dashboard history chart is intentionally compact and not a full analytics/charting suite.
 - Sampled availability remains the default probe-based statistic; duration availability begins when a persisted outage is detected.
 - Outages require the configured consecutive-failure threshold (three by default), so isolated failures do not create outage duration.
-- DNS-specific, UDP, traceroute, TLS-expiry, and browser-journey checks are not implemented.
+- UDP and browser-journey checks are not implemented; TLS and HTTP diagnostics are user-initiated and limited to configured HTTP(S) monitors.
 - Duration-based availability only reflects persisted outages after the failure threshold; it is not a full SLO or maintenance-aware calculation.
 - The scheduler runs in the API process and is not designed for horizontal scaling.
 - SQLite is suitable for this single-user local MVP, not for concurrent multi-instance production monitoring.
@@ -445,6 +532,8 @@ vulnerabilities.
 - The API emits JSON logs with request IDs; `API_RATE_LIMIT` defaults to 120 requests per minute per client address.
 - Startup and shutdown failures are logged as `server.startup_failed` or `server.shutdown_failed`; request failures include the response request ID.
 - For diagnostics, run `npm run dev:api` and query `Invoke-RestMethod http://127.0.0.1:4000/api/health` from PowerShell.
+- HTTP diagnostics revalidate and pin every redirect destination, follow at most three redirects by default, and bound response reads. TLS inspection reports authorization, hostname matching, explicit certificate validity state, expiry, and handshake metadata but does not change scheduled monitor or outage state.
+- Automated TLS tests use a repository-local self-signed certificate and never contact external systems. Revocation checking, OCSP, and full-chain display are not implemented.
 
 ### Troubleshooting
 
@@ -458,5 +547,10 @@ vulnerabilities.
 
 NetPulse is released under the [MIT License](./LICENSE). Version `v0.1.0` is
 for local installation and trusted-host Docker use only. The application has
-no authentication or TLS and must not be exposed directly to the public
+no general API authentication or cross-device TLS and must not be exposed directly to the public
 Internet.
+
+Development is temporarily paused after Milestone 8.4. See
+[`docs/project-final-status.md`](./docs/project-final-status.md) for the exact
+restart procedure and [`docs/future-roadmap.md`](./docs/future-roadmap.md) for
+deferred work. The published `v0.1.0` release is unchanged.

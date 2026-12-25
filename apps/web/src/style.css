@@ -34,6 +34,9 @@ h3 { font-size: 18px; letter-spacing: -.02em; }
   border: 1px solid transparent; border-radius: 999px; font-size: 11px; font-weight: 800;
   letter-spacing: .08em; text-transform: uppercase;
 }
+.diagnostic-controls { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; }
+.diagnostic-controls label { min-width: 220px; flex: 1; }
+.diagnostic-result { display: grid; gap: 4px; margin-top: 16px; padding: 14px; border: 1px solid var(--line); background: var(--surface-muted); }
 .connection.live { color: #7af0c1; background: #163d34; border-color: #286d5b; }
 .connection.reconnecting { color: #f4c76d; background: #44351b; border-color: #77602e; }
 .connection.offline { color: #ff9a9a; background: #4a2228; border-color: #7e3943; }
@@ -111,3 +114,35 @@ button:disabled { cursor: wait; opacity: .55; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
+.agent-admin-controls { display: flex; gap: 0.75rem; align-items: end; flex-wrap: wrap; }
+.agent-admin-controls label { flex: 1 1 18rem; }
+.agent-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1rem; margin-top: 1rem; }
+.agent-card, .enrollment-token { border: 1px solid #253247; border-radius: 0.75rem; padding: 1rem; }
+.agent-card label { display: grid; gap: 0.35rem; margin: 0.75rem 0; }
+.enrollment-token { display: grid; gap: 0.5rem; margin-top: 1rem; overflow-wrap: anywhere; }
+.enrollment-token code { user-select: all; }
+.pill.online { color: #7af0c1; }
+.pill.suspended, .pill.revoked { color: #ffb1b1; }
+.analysis-controls { display: flex; align-items: end; gap: 12px; margin-top: 22px; }
+.analysis-summary { display: flex; align-items: center; gap: 14px; margin-top: 18px; padding: 14px; border: 1px solid #253247; border-radius: 12px; }
+.analysis-summary > div, .analysis-monitor > div { display: grid; gap: 4px; }
+.analysis-summary span:not(.pill), .analysis-monitor span, .analysis-boundary { color: #9aa8bb; font-size: 12px; }
+.analysis-boundary { margin: 12px 0; }
+.analysis-limit { margin: 12px 0; padding: 10px 12px; color: #f4c76d; background: #44351b; border: 1px solid #77602e; border-radius: 10px; }
+.analysis-healthy { color: #7af0c1; background: #163d34; }
+.analysis-degraded { color: #f4c76d; background: #44351b; }
+.analysis-critical { color: #ffb1b1; background: #4a2228; }
+.analysis-insufficient_data { color: #bac5d4; background: #1b283b; }
+.finding-list { display: grid; gap: 12px; margin-top: 16px; }
+.finding { border: 1px solid #253247; border-left-width: 4px; border-radius: 12px; padding: 16px; background: #0e1724; }
+.finding-critical { border-left-color: #ff7f89; }
+.finding-warning { border-left-color: #f4c76d; }
+.finding-info { border-left-color: #7fa8d8; }
+.finding-heading { display: flex; justify-content: space-between; gap: 12px; }
+.finding-meta { display: block; margin-bottom: 5px; color: #9aa8bb; font-size: 10px; font-weight: 800; letter-spacing: .08em; }
+.finding p { line-height: 1.5; }
+.finding details { color: #bac5d4; }
+.finding li { margin-top: 6px; overflow-wrap: anywhere; }
+.analysis-monitors { display: grid; gap: 8px; margin-top: 16px; }
+.analysis-monitor { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid #253247; }
+@media (max-width: 640px) { .analysis-summary, .finding-heading, .analysis-monitor { align-items: flex-start; flex-direction: column; } }

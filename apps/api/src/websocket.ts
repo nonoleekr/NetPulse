@@ -4,6 +4,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import type { WebSocketEvent } from "@netpulse/contracts";
 import { config } from "./config.js";
 import { measurementEvents } from "./measurement-events.js";
+import { upgradePath, websocketPaths } from "./upgrades.js";
 
 const clients = new Set<WebSocket>();
 const aliveClients = new WeakMap<WebSocket, boolean>();
@@ -31,7 +32,8 @@ export function createWebSocketServer(server: HttpServer) {
   }, 30_000);
 
   const handleUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer) => {
-    if (request.url !== "/ws" || !isAllowedOrigin(request)) {
+    if (upgradePath(request) !== websocketPaths.dashboard) return;
+    if (!isAllowedOrigin(request)) {
       socket.destroy();
       return;
     }
@@ -76,10 +78,10 @@ export function createWebSocketServer(server: HttpServer) {
     close() {
       server.off("upgrade", handleUpgrade);
       measurementEvents.off("event", broadcastMeasurement);
-      for (const client of clients) client.close(1001, "Server shutting down");
+      for (const client of clients) client.terminate();
       clients.clear();
       clearInterval(heartbeat);
-      websocketServer.close();
+      return new Promise<void>((resolve) => websocketServer.close(() => resolve()));
     },
   };
 }

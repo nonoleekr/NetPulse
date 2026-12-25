@@ -3,6 +3,7 @@
   "private": true,
   "workspaces": [
     "apps/api",
+    "apps/agent",
     "apps/web",
     "packages/contracts"
   ],
@@ -10,11 +11,12 @@
     "dev": "npm run build:contracts && concurrently \"npm run dev -w apps/api\" \"npm run dev -w apps/web\"",
     "dev:api": "npm run build:contracts && npm run dev -w apps/api",
     "dev:web": "npm run build:contracts && npm run dev -w apps/web",
-    "build": "npm run build -w packages/contracts && npm run db:generate && npm run build -w apps/api && npm run build -w apps/web",
-    "test": "npm run build:contracts && npm run test -w apps/api",
-    "lint": "npm run build -w packages/contracts && npm run lint -w apps/api && npm run lint -w apps/web",
+    "build": "npm run build -w packages/contracts && npm run db:generate && npm run build -w apps/api && npm run build -w apps/agent && npm run build -w apps/web",
+    "test": "npm run build:contracts && npm run test -w apps/api && npm run test -w apps/agent",
+    "lint": "npm run build -w packages/contracts && npm run lint -w apps/api && npm run lint -w apps/agent && npm run lint -w apps/web",
     "db:generate": "npm run db:generate -w apps/api",
     "db:deploy": "npm run db:deploy -w apps/api",
+    "db:check": "npm run db:check -w apps/api",
     "db:migrate": "npm run db:migrate -w apps/api",
     "build:contracts": "npm run build -w packages/contracts",
     "e2e": "npm run build && playwright test",
@@ -22,5 +24,8 @@
   },
   "devDependencies": {
     "concurrently": "^9.1.2"
+  },
+  "overrides": {
+    "effect": "^3.22.6"
   }
 }
