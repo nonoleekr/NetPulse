@@ -5,7 +5,7 @@ import { Agents } from "./components/Agents";
 import { Analysis } from "./components/Analysis";
 import { Diagnostics } from "./components/Diagnostics";
 import { MonitorCard } from "./components/MonitorCard";
-import type { History, Monitor } from "./types";
+import { historyWindows, type History, type Monitor } from "./types";
 import { useLiveUpdates } from "./useLiveUpdates";
 
 export function App() {
@@ -118,12 +118,13 @@ export function App() {
     <header>
       <p className="eyebrow">NETPULSE / OPERATIONS</p>
       <h1>Know when the network changes.</h1>
-      <p className="subtitle">Real HTTP, TCP, and ICMP monitoring with outage history.</p>
+      <p className="subtitle">HTTP, TCP, and ICMP monitoring with outage history.</p>
+      <a className="guide-link" href="https://github.com/nonoleekr/NetPulse/blob/main/docs/learn/how-netpulse-works.md" target="_blank" rel="noreferrer">New to this? Read the plain-language guide</a>
       <span className={`connection ${connectionStatus}`} role="status" aria-live="polite">
-        <span className="status-dot" aria-hidden="true" />{connectionStatus === "live" ? "Live updates" : connectionStatus === "reconnecting" ? "Reconnecting" : "Offline"}
+        <span className="status-dot" aria-hidden="true" />{connectionStatus === "live" ? (isDemo ? "Simulated updates" : "Live updates") : connectionStatus === "reconnecting" ? "Reconnecting" : "Offline"}
       </span>
     </header>
-    <div className="content-heading"><div><p className="section-kicker">Fleet view</p><h2>Monitors</h2></div><span className="muted">{monitors.length} configured</span></div>
+    <div className="content-heading"><div><p className="section-kicker">Fleet view</p><h2>Monitors</h2></div><div className="history-window"><span className="muted">{monitors.length} configured</span><label>History window<select value={historyHours} onChange={(event) => setHistoryHours(event.target.value)}>{Object.entries(historyWindows).map(([hours, label]) => <option key={hours} value={hours}>{label}</option>)}</select></label></div></div>
     {error && <p className="error" role="alert">{error}</p>}
     <section className="grid" aria-live="polite">
       {loading && <div className="empty"><strong>Loading monitors…</strong><span>Connecting to the local API.</span></div>}
@@ -136,12 +137,11 @@ export function App() {
         historyError={historyError}
         busy={actionId === monitor.id}
         actionError={actionError?.id === monitor.id ? actionError.message : ""}
-        onHistoryHoursChange={setHistoryHours}
         onToggle={() => void updateMonitor(monitor, !monitor.enabled)}
         onDelete={() => void deleteMonitor(monitor)}
       />)}
     </section>
-    <AddMonitor onCreated={async (monitorId) => { setError(""); await load(); setCreatedId(monitorId); }} />
+    <AddMonitor onCreated={async (monitorId) => { setError(""); await Promise.all([load(), loadHistory(monitorId)]); setCreatedId(monitorId); }} />
     <Diagnostics monitors={monitors} />
     <Analysis />
     {!isDemo && <Agents monitors={monitors} onMonitorsChanged={load} />}

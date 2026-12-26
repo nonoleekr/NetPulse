@@ -32,13 +32,13 @@ for (const [device, viewport] of [["desktop", { width: 1280, height: 720 }], ["p
 
 test("runs the real analysis rules on the sample data", async ({ page }) => {
   const analysis = page.locator("section.analysis");
-  await expect(analysis).toContainText("1 monitor(s) have critical evidence.");
-  await expect(analysis).toContainText("Active recurring outage");
-  await expect(analysis).toContainText("Elevated recent latency");
+  await expect(analysis).toContainText("1 monitor has a serious problem.");
+  await expect(analysis).toContainText("Down again");
+  await expect(analysis).toContainText("Slower than usual");
 });
 
 test("keeps updating without a server", async ({ page }) => {
-  await expect(page.getByText("Live updates")).toBeVisible();
+  await expect(page.getByText("Simulated updates")).toBeVisible();
   const checked = card(page, "Shop website").getByText(/^Checked /);
   const before = await checked.textContent();
   await expect(checked).not.toHaveText(before!, { timeout: 15_000 });
@@ -50,6 +50,7 @@ test("lets a visitor add, pause and delete a monitor", async ({ page }) => {
   await expect(card(page, "My site")).toContainText("Up");
   await expect(card(page, "My site")).toBeInViewport({ ratio: 1 });
   await expect(card(page, "My site")).toBeFocused();
+  await expect(card(page, "My site").locator(".history-point").first()).toBeVisible();
   await card(page, "My site").getByRole("button", { name: "Pause" }).click();
   await expect(card(page, "My site")).toContainText("Paused");
   page.once("dialog", (dialog) => dialog.accept());
@@ -62,7 +63,32 @@ test("a diagnostic becomes evidence for the analysis", async ({ page }) => {
   await page.getByRole("button", { name: "Inspect TLS" }).click();
   await expect(page.locator(".diagnostic-result")).toContainText("(12 days)");
   await page.getByRole("button", { name: "Refresh analysis" }).click();
-  await expect(page.locator("section.analysis")).toContainText("TLS certificate expires soon");
+  await expect(page.locator("section.analysis")).toContainText("Security certificate expires soon");
+});
+
+test("one history window applies to every card", async ({ page }) => {
+  await expect(page.locator(".card select")).toHaveCount(0);
+  for (const label of ["1 hour", "7 days"]) {
+    await page.getByLabel("History window").selectOption({ label });
+    for (const name of ["Shop website", "Payments API"]) await expect(card(page, name)).toContainText(`History · ${label}`);
+  }
+});
+
+test("a traced route lists each stop inside a visible box", async ({ page }) => {
+  await page.getByLabel("Diagnostic monitor").selectOption({ label: "Shop website" });
+  await page.getByRole("button", { name: "Trace route" }).click();
+  const result = page.locator(".diagnostic-result");
+  await expect(result.getByRole("listitem")).toHaveText(["192.0.2.1 · 2 ms", "198.51.100.7 · 7 ms", "203.0.113.20 · 12 ms", "192.0.2.10 · 17 ms"]);
+  await expect(result).toHaveCSS("border-top-width", "1px");
+});
+
+test("keeps section notes and even diagnostic buttons on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect(page.getByText("Updates every 5 seconds in this demo")).toBeVisible();
+  const boxes = await Promise.all((await page.locator(".diagnostic-controls button").all()).map((button) => button.boundingBox()));
+  expect(new Set(boxes.map((box) => Math.round(box!.width))).size).toBe(1);
+  expect(new Set(boxes.map((box) => Math.round(box!.height))).size).toBe(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 });
 
 test("leaves out agent management, which needs an administrator token", async ({ page }) => {

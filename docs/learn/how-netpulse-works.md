@@ -37,7 +37,7 @@ A machine can answer a ping while its website is broken, so pick the check close
 ## Try it in the demo
 
 1. Find **Payments API**. It is down, and the red bars are failed probes.
-2. Read **Network analysis**. "Elevated recent latency" says the shop website became slower. It still works, so a simple up-or-down check would miss this.
+2. Read **Network analysis**. "Slower than usual" says the shop website became slower. It still works, so a simple up-or-down check would miss this.
 3. Under **Diagnostics**, choose **Shop website** and press **Inspect TLS**. Its security certificate runs out in 12 days.
 4. Press **Refresh analysis**. The certificate is now listed as a warning.
 
