@@ -38,9 +38,11 @@ It is currently a single-user application intended to run on `localhost`. Milest
 
 ## Try the demo
 
-The demo runs the dashboard on made-up data, with no database or API:
+The demo runs the dashboard on made-up data, with no database or API. It works on Windows, macOS and Linux, and needs Git, [Node.js](https://nodejs.org) 20 or newer, and npm 10 or newer:
 
 ```powershell
+git clone https://github.com/nonoleekr/NetPulse.git
+cd NetPulse
 npm ci
 npm run demo
 ```
@@ -80,6 +82,9 @@ The long-term vision is a practical network monitoring dashboard with multiple p
 Only the current implementation described below should be treated as available.
 
 ## Current Status: Milestone 8.4 — Temporarily Paused
+
+<details>
+<summary>What each milestone added</summary>
 
 Milestone 1 delivers the smallest runnable HTTP monitoring vertical slice:
 
@@ -174,6 +179,8 @@ Milestone 8.4 adds:
 - A disabled-by-default provider-independent AI boundary; no model, paid service, or outbound AI request is configured.
 - Final architecture, security, project-status, and future-roadmap documentation for a temporary development freeze.
 
+</details>
+
 ## Tech Stack
 
 | Technology | Purpose |
@@ -224,7 +231,7 @@ inside the private Compose network. The host exposes only the Nginx port.
 
 ### Requirements
 
-- Windows with PowerShell.
+- Windows with PowerShell for the full app. The [demo](#try-the-demo) runs on any system.
 - Node.js 20 or newer.
 - npm 10 or newer.
 - A network connection for probing public HTTP(S) targets.
@@ -380,14 +387,14 @@ unauthenticated application directly to the Internet.
 
 ### Understanding the dashboard
 
-- **ONLINE** means the latest completed probe succeeded. HTTP requires a `2xx`/`3xx` response, TCP requires a connection, and ICMP requires a ping reply.
-- **DOWN** means the latest completed probe failed, timed out, was refused, was unreachable, or exceeded the HTTP response-size limit.
-- **WAITING** means no completed measurement is available yet.
+- **UP** means the latest completed probe succeeded. HTTP requires a `2xx`/`3xx` response, TCP requires a connection, and ICMP requires a ping reply.
+- **DOWN** means several probes in a row failed, timed out, were refused, were unreachable, or exceeded the HTTP response-size limit.
+- **PAUSED** means you paused the monitor. It does not run probes or create outage records.
+- **UNKNOWN** means no completed measurement is available yet, or the latest probe failed but there are not enough failures in a row to call it an outage.
 - **Latest latency** is measured for the most recent completed request.
 - **Sampled availability** is the percentage of completed probes that succeeded. It is not duration-based uptime.
 - **Packet loss** is the percentage of completed probes that failed.
 - **Duration availability** subtracts persisted outage duration from the selected window; an ongoing outage is bounded at query time.
-- **UP**, **DOWN**, **PAUSED**, and **UNKNOWN** are distinct monitor states. Paused monitors do not run probes or create outage records.
 - A monitor with no completed probes displays `—` rather than treating missing data as downtime.
 
 ### Windows ICMP notes
@@ -487,7 +494,10 @@ Measurements and completed outages remain in the SQLite database when the API re
 │   │   └── src                   Outbound session, probes, target validation
 │   └── web
 │       └── src
-│           ├── main.tsx          React dashboard
+│           ├── App.tsx           Dashboard page and its data
+│           ├── components        Monitor cards, forms, diagnostics, analysis
+│           ├── demo              Sample data that stands in for the API
+│           ├── main.tsx          Starts the dashboard
 │           └── style.css         Dashboard styling
 ├── package.json                  Root workspace scripts
 ├── package-lock.json             Locked npm dependencies

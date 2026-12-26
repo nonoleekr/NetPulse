@@ -12,7 +12,10 @@ function DiagnosticResult({ diagnostic }: { diagnostic: DiagnosticRun }) {
       <span>A: {result.records.A.join(", ") || "No records"} ({result.recordStatus.A.toLowerCase()})</span>
       <span>AAAA: {result.records.AAAA.join(", ") || "No records"} ({result.recordStatus.AAAA.toLowerCase()})</span>
     </>}
-    {result?.kind === "ROUTE" && <span>{result.platform}: {result.hops.length} hops reported</span>}
+    {result?.kind === "ROUTE" && <>
+      <span>{result.reachedDestination ? "Reached the target" : "Did not reach the target"} · {result.hops.length} {result.hops.length === 1 ? "stop" : "stops"} on the way</span>
+      <ol>{result.hops.map((hop) => <li key={hop.hop} value={hop.hop}>{hop.responsive ? `${hop.address ?? "Unknown address"} · ${hop.latencyMs === null ? "no time reported" : `${hop.latencyMs} ms`}` : "No reply"}</li>)}</ol>
+    </>}
     {result?.kind === "HTTP" && <>
       <span>HTTP/{result.httpVersion} {result.statusCode} · {result.redirectCount} redirects</span>
       <span>DNS {result.timings.dnsLookupMs} ms · connect {result.timings.tcpConnectMs} ms · TLS {result.timings.tlsHandshakeMs ?? "—"} ms · first byte {result.timings.timeToFirstByteMs} ms</span>
@@ -53,10 +56,10 @@ export function Diagnostics({ monitors }: { monitors: Monitor[] }) {
   }
 
   return <section className="panel diagnostics" aria-labelledby="diagnostics-heading">
-    <div className="section-heading"><div><p className="section-kicker">On-demand analysis</p><h2 id="diagnostics-heading">Diagnostics</h2></div><span className="panel-note">Bounded and user initiated</span></div>
+    <div className="section-heading"><div><p className="section-kicker">Check it now</p><h2 id="diagnostics-heading">Diagnostics</h2></div><span className="panel-note">Runs only when you press a button</span></div>
     <div className="diagnostic-controls">
-      <label>Monitor<select aria-label="Diagnostic monitor" value={diagnosticMonitorId} onChange={(event) => setDiagnosticMonitorId(event.target.value)}><option value="">Select a monitor</option>{monitors.map((monitor) => <option key={monitor.id} value={monitor.id}>{monitor.name}</option>)}</select></label>
-      <button type="button" disabled={!diagnosticMonitorId || diagnosticLoading} onClick={() => void runDiagnostic("DNS")}>{diagnosticLoading ? "Running…" : "Resolve DNS"}</button>
+      <label>Monitor<select aria-label="Diagnostic monitor" value={diagnosticMonitorId} disabled={diagnosticLoading} onChange={(event) => { setDiagnosticMonitorId(event.target.value); setDiagnostic(null); setDiagnosticError(""); }}><option value="">Select a monitor</option>{monitors.map((monitor) => <option key={monitor.id} value={monitor.id}>{monitor.name}</option>)}</select></label>
+      <button type="button" className="secondary" disabled={!diagnosticMonitorId || diagnosticLoading} onClick={() => void runDiagnostic("DNS")}>{diagnosticLoading ? "Running…" : "Resolve DNS"}</button>
       <button type="button" className="secondary" disabled={!diagnosticMonitorId || diagnosticLoading} onClick={() => void runDiagnostic("ROUTE")}>Trace route</button>
       <button type="button" className="secondary" disabled={diagnosticMonitor?.kind !== "HTTP" || diagnosticLoading} onClick={() => void runDiagnostic("HTTP")}>Inspect HTTP</button>
       <button type="button" className="secondary" disabled={diagnosticMonitor?.kind !== "HTTP" || !diagnosticMonitor.url.startsWith("https://") || diagnosticLoading} onClick={() => void runDiagnostic("TLS")}>Inspect TLS</button>

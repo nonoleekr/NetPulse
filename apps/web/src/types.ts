@@ -48,3 +48,6 @@ export type Agent = {
   lastHeartbeatAt: string | null;
   credentialVersion: number;
 };
+
+/** The history periods a visitor can choose, by number of hours. */
+export const historyWindows: Record<string, string> = { 1: "1 hour", 6: "6 hours", 24: "24 hours", 168: "7 days", 720: "30 days" };

@@ -130,7 +130,7 @@ test("protects agent management and displays one-time enrollment", async ({ page
 test("renders deterministic analysis with explicit insufficient evidence", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Network analysis" })).toBeVisible();
-  await expect(page.getByText("Deterministic analysis · AI assistance disabled")).toBeVisible();
+  await expect(page.getByText("Uses fixed rules, not AI")).toBeVisible();
 
   await page.getByLabel("Monitor name").fill("Analysis browser fixture");
   await page.getByLabel("HTTP URL").fill(fixtureUrl);
@@ -140,8 +140,7 @@ test("renders deterministic analysis with explicit insufficient evidence", async
 
   const analysis = page.locator("section.analysis");
   await expect(analysis).toContainText("insufficient data");
-  await expect(analysis).toContainText("Insufficient measurement history");
-  await expect(analysis).toContainText("All displayed conclusions come from deterministic rules and stored evidence");
+  await expect(analysis).toContainText("Not enough checks yet");
   await expect(analysis).toContainText("1 local / 0 agent");
   await deleteMonitor(page, "Analysis browser fixture");
 });

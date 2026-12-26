@@ -106,19 +106,19 @@ export function analyzeMonitor(monitor: AnalysisMonitorInput, from: Date, to: Da
   if (measurements.length < analysisLimits.minimumAvailabilitySamples) {
     findings.push(finding({
       monitorId: monitor.id, category: "DATA_QUALITY", severity: "INFO", confidence: "LOW", classification: "OBSERVATION",
-      title: "Insufficient measurement history",
-      observation: `Only ${measurements.length} valid measurements are available; at least ${analysisLimits.minimumAvailabilitySamples} are required for availability rules and ${analysisLimits.minimumBaselineSamples} for latency baseline comparison.`,
-      possibleExplanations: [], recommendation: "Allow the monitor to collect more measurements before drawing performance conclusions.",
+      title: "Not enough checks yet",
+      observation: `NetPulse has ${measurements.length} usable ${measurements.length === 1 ? "check" : "checks"} in this window. It needs ${analysisLimits.minimumAvailabilitySamples} to judge reliability and ${analysisLimits.minimumBaselineSamples} to compare speed.`,
+      possibleExplanations: [], recommendation: "Let the monitor run for longer, then look again.",
       evidence: measurementEvidence(measurements),
     }, "insufficient-samples"));
   } else if (sampledAvailabilityPercent !== null && sampledAvailabilityPercent < 99) {
     const severity = sampledAvailabilityPercent < 90 ? "CRITICAL" : "WARNING";
     findings.push(finding({
       monitorId: monitor.id, category: "AVAILABILITY", severity, confidence: quality(measurements.length), classification: "OBSERVATION",
-      title: severity === "CRITICAL" ? "Low sampled availability" : "Reduced sampled availability",
-      observation: `${successful.length} of ${measurements.length} measurements succeeded (${sampledAvailabilityPercent}% sampled availability).`,
-      possibleExplanations: ["The target, network path, or probe environment may have been intermittently unavailable."],
-      recommendation: "Review the cited failures and correlated outage windows before checking the target service and network path.",
+      title: severity === "CRITICAL" ? "Many checks failed" : "Some checks failed",
+      observation: `${successful.length} of ${measurements.length} checks worked (${sampledAvailabilityPercent}%).`,
+      possibleExplanations: ["The service, the network, or the computer running the checks may have had short interruptions."],
+      recommendation: "Look at when the failed checks happened, then check the service and the network at those times.",
       evidence: measurementEvidence(failed),
     }, "sampled-availability"));
   }
@@ -138,10 +138,10 @@ export function analyzeMonitor(monitor: AnalysisMonitorInput, from: Date, to: Da
       const recentMeasurements = successful.filter((item) => item.latencyMs !== null).slice(-recentValues.length);
       findings.push(finding({
         monitorId: monitor.id, category: "LATENCY", severity, confidence: quality(latencies.length), classification: "OBSERVATION",
-        title: severity === "CRITICAL" ? "Large latency increase" : "Elevated recent latency",
-        observation: `Recent successful probes averaged ${round(recentAverage)} ms versus a ${round(baselineAverage)} ms earlier baseline (${round(changePercent)}% change).`,
-        possibleExplanations: ["The target or network path may be under increased load or experiencing additional delay."],
-        recommendation: "Compare the cited recent probes with outage, route, DNS, and HTTP timing evidence before investigating capacity or routing.",
+        title: severity === "CRITICAL" ? "Much slower than usual" : "Slower than usual",
+        observation: `Recent replies took ${round(recentAverage)} ms on average, up from ${round(baselineAverage)} ms earlier (${round(changePercent)}% slower).`,
+        possibleExplanations: ["The service or the network may be busier than before."],
+        recommendation: "Run Inspect HTTP and Trace route to see which part is slow.",
         evidence: measurementEvidence(recentMeasurements),
       }, "latency-baseline"));
     }
@@ -153,10 +153,10 @@ export function analyzeMonitor(monitor: AnalysisMonitorInput, from: Date, to: Da
     const [code, count] = [...counts].sort((left, right) => right[1] - left[1])[0];
     if (count >= 3) findings.push(finding({
       monitorId: monitor.id, category: "CONNECTION", severity: count >= 5 ? "CRITICAL" : "WARNING", confidence: quality(failed.length), classification: "OBSERVATION",
-      title: "Repeated probe failures",
-      observation: `${count} failed measurements reported ${code} during the selected window.`,
-      possibleExplanations: ["A repeated target, DNS, transport, permission, or network-path condition may be present; the error code alone does not establish root cause."],
-      recommendation: "Inspect the cited measurements and run the corresponding bounded diagnostic to narrow the failure stage.",
+      title: "The same error keeps happening",
+      observation: `${count} failed checks gave the error ${code}.`,
+      possibleExplanations: ["The service, its address, or the network may have a lasting problem. The error alone does not show which."],
+      recommendation: "Run the diagnostics for this monitor to see which step fails.",
       evidence: measurementEvidence(failed.filter((item) => (item.errorCode ?? "UNKNOWN") === code)),
     }, `connection-${code}`));
   }
@@ -164,10 +164,10 @@ export function analyzeMonitor(monitor: AnalysisMonitorInput, from: Date, to: Da
   const outages = monitor.outages.filter((item) => item.startedAt <= to && (item.endedAt === null || item.endedAt >= from)).sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime());
   if (outages.length >= 2) findings.push(finding({
     monitorId: monitor.id, category: "OUTAGE", severity: outages.length >= 4 || outages.some((item) => item.endedAt === null) ? "CRITICAL" : "WARNING", confidence: outages.length >= 4 ? "HIGH" : "MEDIUM", classification: "CONFIRMED_FINDING",
-    title: outages.some((item) => item.endedAt === null) ? "Active recurring outage" : "Recurring outages",
-    observation: `${outages.length} persisted outage windows overlap the selected analysis period${outages.some((item) => item.endedAt === null) ? ", including an active outage" : ""}.`,
-    possibleExplanations: ["The persisted windows confirm repeated failed probes but do not alone identify whether the target or network path caused them."],
-    recommendation: "Compare each outage window with DNS, route, connection, and service diagnostics before assigning root cause.",
+    title: outages.some((item) => item.endedAt === null) ? "Down again" : "Went down more than once",
+    observation: `It went down ${outages.length} times in this window${outages.some((item) => item.endedAt === null) ? " and is still down" : ""}.`,
+    possibleExplanations: ["The service or the network could be the cause. The outages alone do not show which."],
+    recommendation: "Check the service first, then run the diagnostics and compare the outage times.",
     evidence: outages.slice(-analysisLimits.maximumEvidencePerFinding).map((item) => ({ kind: "OUTAGE", id: item.id, occurredAt: item.startedAt.toISOString(), summary: `${item.endedAt ? "Recovered" : "Active"} outage after ${item.failureCount} consecutive failures` })),
   }, "recurring-outages"));
 
@@ -178,28 +178,28 @@ export function analyzeMonitor(monitor: AnalysisMonitorInput, from: Date, to: Da
     const result = safeDiagnosticResult(diagnostic.resultJson);
     const evidence = [{ kind: "DIAGNOSTIC" as const, id: diagnostic.id, occurredAt: diagnostic.startedAt.toISOString(), summary: `${kind} diagnostic ${diagnostic.status.toLowerCase()}${diagnostic.errorCode ? ` (${diagnostic.errorCode})` : ""}` }];
     if (kind === "DNS" && (diagnostic.status === "FAILED" || (isDnsResult(result) && result.recordStatus.A === "FAILED" && result.recordStatus.AAAA === "FAILED"))) {
-      findings.push(finding({ monitorId: monitor.id, category: "DNS", severity: "WARNING", confidence: "HIGH", classification: "CONFIRMED_FINDING", title: "DNS diagnostic failure", observation: "The latest stored DNS diagnostic in this window failed to resolve supported address records.", possibleExplanations: ["The resolver, hostname configuration, or network path to DNS may have failed at the diagnostic time."], recommendation: "Verify the hostname and resolver reachability, then repeat the bounded DNS diagnostic.", evidence }, diagnostic.id));
+      findings.push(finding({ monitorId: monitor.id, category: "DNS", severity: "WARNING", confidence: "HIGH", classification: "CONFIRMED_FINDING", title: "Address lookup failed", observation: "The latest DNS check could not turn the name into an address.", possibleExplanations: ["The name may be wrong, or the DNS service may not have been reachable."], recommendation: "Check the spelling of the name, then run Resolve DNS again.", evidence }, diagnostic.id));
     }
     if (kind === "HTTP" && isHttpResult(result)) {
-      if (result.statusCode >= 400) findings.push(finding({ monitorId: monitor.id, category: "HTTP", severity: result.statusCode >= 500 ? "CRITICAL" : "WARNING", confidence: "HIGH", classification: "CONFIRMED_FINDING", title: `HTTP ${result.statusCode} diagnostic response`, observation: `The latest stored HTTP diagnostic completed with status ${result.statusCode}.`, possibleExplanations: [result.statusCode >= 500 ? "The target service reported a server-side failure." : "The target rejected or could not satisfy the diagnostic request."], recommendation: "Review the target service logs and request policy for the cited diagnostic time.", evidence }, diagnostic.id));
-      if (result.timings.timeToFirstByteMs >= 2_000) findings.push(finding({ monitorId: monitor.id, category: "HTTP", severity: "WARNING", confidence: "HIGH", classification: "OBSERVATION", title: "Slow HTTP first byte", observation: `The latest stored HTTP diagnostic measured ${result.timings.timeToFirstByteMs} ms to first byte.`, possibleExplanations: ["Server processing, connection establishment, or network delay may contribute; this timing alone does not isolate the cause."], recommendation: "Compare DNS, connect, TLS, and first-byte phases in the cited diagnostic before investigating the slowest phase.", evidence }, `${diagnostic.id}-ttfb`));
+      if (result.statusCode >= 400) findings.push(finding({ monitorId: monitor.id, category: "HTTP", severity: result.statusCode >= 500 ? "CRITICAL" : "WARNING", confidence: "HIGH", classification: "CONFIRMED_FINDING", title: `The website answered with error ${result.statusCode}`, observation: `The latest HTTP check got status ${result.statusCode}.`, possibleExplanations: [result.statusCode >= 500 ? "Something went wrong inside the service." : "The service refused the request or could not find the page."], recommendation: "Look at the service's own logs for that time.", evidence }, diagnostic.id));
+      if (result.timings.timeToFirstByteMs >= 2_000) findings.push(finding({ monitorId: monitor.id, category: "HTTP", severity: "WARNING", confidence: "HIGH", classification: "OBSERVATION", title: "The website is slow to answer", observation: `It took ${result.timings.timeToFirstByteMs} ms to start answering the latest HTTP check.`, possibleExplanations: ["The service or the network could be slow. This time alone does not show which."], recommendation: "Run Inspect HTTP and look for the slowest step.", evidence }, `${diagnostic.id}-ttfb`));
     }
     if (kind === "TLS" && isTlsResult(result)) {
       const certificate = result.certificate;
       const invalid = certificate.validityStatus !== "VALID" || !result.authorized || !result.hostnameMatched;
       if (invalid || certificate.daysRemaining <= 30) {
         const severity = invalid || certificate.daysRemaining <= 7 ? "CRITICAL" : "WARNING";
-        findings.push(finding({ monitorId: monitor.id, category: "TLS", severity, confidence: "HIGH", classification: "CONFIRMED_FINDING", title: invalid ? "TLS certificate validation problem" : "TLS certificate expires soon", observation: `The latest stored TLS diagnostic reports ${certificate.validityStatus.toLowerCase()} validity, ${certificate.daysRemaining} days remaining, trust ${result.authorized ? "accepted" : "rejected"}, and hostname ${result.hostnameMatched ? "matched" : "mismatched"}.`, possibleExplanations: invalid ? ["The certificate may be expired, not yet valid, untrusted, or issued for another hostname."] : [], recommendation: invalid ? "Review the certificate chain, validity dates, and hostname before relying on this endpoint." : "Schedule certificate renewal and verify the replacement before expiry.", evidence }, diagnostic.id));
+        findings.push(finding({ monitorId: monitor.id, category: "TLS", severity, confidence: "HIGH", classification: "CONFIRMED_FINDING", title: invalid ? "Security certificate problem" : "Security certificate expires soon", observation: `The certificate is ${certificate.validityStatus.toLowerCase().replaceAll("_", " ")} with ${certificate.daysRemaining} days left. It is ${result.authorized ? "trusted" : "not trusted"} and ${result.hostnameMatched ? "matches" : "does not match"} the website name.`, possibleExplanations: invalid ? ["It may have expired, not have started yet, come from an untrusted issuer, or belong to another website."] : [], recommendation: invalid ? "Check the certificate's dates, issuer and website name before relying on this service." : "Renew the certificate before it expires, then run Inspect TLS again.", evidence }, diagnostic.id));
       }
     }
   }
 
   findings.sort((left, right) => severityOrder[left.severity] - severityOrder[right.severity] || left.title.localeCompare(right.title));
   const health = monitorHealth(findings, measurements.length);
-  const summary = health === "CRITICAL" ? "Critical evidence requires review."
-    : health === "DEGRADED" ? "One or more evidence-supported warnings require review."
-      : health === "HEALTHY" ? "No warning or critical rule matched the available evidence."
-        : "More valid measurements are required for a health conclusion.";
+  const summary = health === "CRITICAL" ? "This monitor has a serious problem."
+    : health === "DEGRADED" ? "This monitor needs attention."
+      : health === "HEALTHY" ? "No problems found."
+        : "Not enough checks yet to judge.";
   return {
     monitorId: monitor.id, monitorName: monitor.name, monitorKind: (["HTTP", "TCP", "ICMP"].includes(monitor.kind) ? monitor.kind : "HTTP") as MonitorAnalysis["monitorKind"],
     health, summary, measurementCount: measurements.length, successfulCount: successful.length, failedCount: failed.length,
@@ -210,16 +210,21 @@ export function analyzeMonitor(monitor: AnalysisMonitorInput, from: Date, to: Da
   };
 }
 
+function countMonitors(analyses: MonitorAnalysis[], health: AnalysisHealth, one: string, many: string) {
+  const count = analyses.filter((item) => item.health === health).length;
+  return `${count} ${count === 1 ? `monitor ${one}` : `monitors ${many}`}.`;
+}
+
 export function analyzeNetwork(monitors: AnalysisMonitorInput[], from: Date, to: Date, hours: number, limits: NetworkAnalysis["limits"] = { monitorsTruncated: false, maximumMonitors: monitors.length, maximumMeasurementsPerMonitor: 250, maximumOutagesPerMonitor: 100, maximumDiagnosticsPerMonitor: 50 }): NetworkAnalysis {
   const analyses = monitors.map((monitor) => analyzeMonitor(monitor, from, to));
   const findings = analyses.flatMap((monitor) => monitor.findings).sort((left, right) => severityOrder[left.severity] - severityOrder[right.severity] || left.title.localeCompare(right.title)).slice(0, analysisLimits.maximumFindings);
   const health: AnalysisHealth = analyses.some((item) => item.health === "CRITICAL") ? "CRITICAL"
     : analyses.some((item) => item.health === "DEGRADED") ? "DEGRADED"
       : !analyses.length || analyses.every((item) => item.health === "INSUFFICIENT_DATA") ? "INSUFFICIENT_DATA" : "HEALTHY";
-  const summary = !analyses.length ? "No monitors are configured for analysis."
-    : health === "CRITICAL" ? `${analyses.filter((item) => item.health === "CRITICAL").length} monitor(s) have critical evidence.`
-      : health === "DEGRADED" ? `${analyses.filter((item) => item.health === "DEGRADED").length} monitor(s) have warning evidence.`
-        : health === "HEALTHY" ? "No warning or critical rule matched the available evidence."
-          : "The configured monitors do not yet have enough measurements for a health conclusion.";
+  const summary = !analyses.length ? "Add a monitor to see an analysis."
+    : health === "CRITICAL" ? countMonitors(analyses, "CRITICAL", "has a serious problem", "have serious problems")
+      : health === "DEGRADED" ? countMonitors(analyses, "DEGRADED", "needs attention", "need attention")
+        : health === "HEALTHY" ? "No problems found."
+          : "Not enough checks yet to judge.";
   return { generatedAt: to.toISOString(), window: { from: from.toISOString(), to: to.toISOString(), hours }, health, summary, analyzedMonitorCount: analyses.length, limits, findings, monitors: analyses, assistance: { enabled: false, status: "DISABLED", provider: null, message: "AI assistance is disabled. All displayed conclusions come from deterministic rules and stored evidence." } };
 }

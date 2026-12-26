@@ -56,8 +56,8 @@ test("monitor cards show each kind, status, source and outage", async ({ page })
   await open(page);
   await expect(page.getByText("Live updates")).toBeVisible();
   await expect(page.getByText("3 configured")).toBeVisible();
-  for (const text of ["HTTP · https://web.test", "Up", "42 ms", "latest response · local coordinator", "99.5%", "0.5%", "7outages"]) await expect(card(page, "Web")).toContainText(text);
-  for (const text of ["TCP · db.test:5432", "Down", "latest probe failed · remote agent", "3 consecutive failures", "ongoing"]) await expect(card(page, "Database")).toContainText(text);
+  for (const text of ["HTTP · https://web.test", "Up", "42 ms", "latest response · from this computer", "99.5%", "0.5%", "7outages"]) await expect(card(page, "Web")).toContainText(text);
+  for (const text of ["TCP · db.test:5432", "Down", "latest check failed · from an agent", "3 consecutive failures", "ongoing"]) await expect(card(page, "Database")).toContainText(text);
   for (const text of ["ICMP · 10.0.0.1", "Paused", "awaiting first probe"]) await expect(card(page, "Router")).toContainText(text);
   await expect(card(page, "Router").getByRole("button", { name: "Resume" })).toBeVisible();
 });
@@ -77,8 +77,17 @@ test("the form sends only the fields for the chosen probe type", async ({ page }
 test("a rejected monitor action is reported and leaves the card usable", async ({ page }) => {
   await open(page, { "PATCH /monitors/web": { status: 409, error: "Monitor is busy." } });
   await card(page, "Web").getByRole("button", { name: "Pause" }).click();
-  await expect(page.getByRole("alert")).toHaveText("Monitor is busy.");
+  await expect(card(page, "Web").getByRole("alert")).toHaveText("Monitor is busy.");
+  await expect(page.getByRole("alert")).toBeInViewport();
   await expect(card(page, "Web").getByRole("button", { name: "Pause" })).toBeEnabled();
+});
+
+test("a rejected new monitor is reported beside the form", async ({ page }) => {
+  await open(page, { "POST /monitors": { status: 400, error: "That address is not allowed." } });
+  await page.getByRole("button", { name: "Start monitoring" }).click();
+  await expect(page.getByRole("region", { name: "Add a monitor" }).getByRole("alert")).toHaveText("That address is not allowed.");
+  await page.getByLabel("Probe type").selectOption("TCP");
+  await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
 test("diagnostics offer only the checks that fit the monitor", async ({ page }) => {
@@ -89,6 +98,7 @@ test("diagnostics offer only the checks that fit the monitor", async ({ page }) 
   await page.getByRole("button", { name: "Resolve DNS" }).click();
   for (const text of ["DNS · COMPLETED", "A: 10.0.0.9 (found)", "AAAA: No records"]) await expect(page.locator(".diagnostic-result")).toContainText(text);
   await page.getByLabel("Diagnostic monitor").selectOption("web");
+  await expect(page.locator(".diagnostic-result")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Inspect TLS" })).toBeEnabled();
 });
 
@@ -135,7 +145,7 @@ test("a slow earlier analysis does not replace the window chosen since", async (
 test("analysis shows findings, evidence, limits and baselines for the chosen window", async ({ page }) => {
   const { calls } = await open(page);
   const section = page.locator("section.analysis");
-  for (const text of ["degraded", "Database is failing.", "No AI used.", "configured query limit", "Repeated failures", "CRITICAL · STRONG evidence · OBSERVED FACT", "Port closed.", "Check the service.", "Supporting evidence (1)", "4 local / 5 agent", "80 ms recent vs 40 ms baseline (100%)"]) await expect(section).toContainText(text);
+  for (const text of ["degraded", "Database is failing.", "too many results", "Repeated failures", "Critical · strong evidence", "Port closed.", "Check the service.", "Supporting evidence (1)", "4 local / 5 agent", "80 ms recent vs 40 ms usual (100%)"]) await expect(section).toContainText(text);
   await page.getByLabel("Analysis window").selectOption("168");
   await expect.poll(() => calls.some((call) => call.path === "/analysis?hours=168")).toBe(true);
 });
@@ -156,7 +166,8 @@ test("agents can be assigned a compatible monitor and suspended with the adminis
 
 test("live events refresh the monitor within the selected history window", async ({ page }) => {
   const { calls, send } = await open(page);
-  await card(page, "Web").getByLabel("Window").selectOption("168");
+  await page.getByLabel("History window").selectOption("168");
+  await expect(card(page, "Web")).toContainText("History · 7 days");
   await expect.poll(() => calls.filter((call) => call.path === "/monitors/web/history?hours=168").length).toBe(1);
   await expect(page.locator(".card")).toHaveCount(3);
   calls.length = 0;

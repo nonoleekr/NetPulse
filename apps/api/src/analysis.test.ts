@@ -72,6 +72,8 @@ describe("deterministic network analysis", () => {
     const result = analyzeNetwork([healthy, failing], from, to, 24);
     expect(result.health).toBe("CRITICAL");
     expect(result.findings[0].severity).toBe("CRITICAL");
+    expect(result.summary).toBe("1 monitor has a serious problem.");
+    expect(analyzeNetwork([failing, { ...failing, id: "failing-2" }], from, to, 24).summary).toBe("2 monitors have serious problems.");
     expect(result.assistance).toMatchObject({ enabled: false, status: "DISABLED", provider: null });
   });
 
