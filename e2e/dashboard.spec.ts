@@ -77,8 +77,15 @@ test("the form sends only the fields for the chosen probe type", async ({ page }
 test("a rejected monitor action is reported and leaves the card usable", async ({ page }) => {
   await open(page, { "PATCH /monitors/web": { status: 409, error: "Monitor is busy." } });
   await card(page, "Web").getByRole("button", { name: "Pause" }).click();
-  await expect(page.getByRole("alert")).toHaveText("Monitor is busy.");
+  await expect(card(page, "Web").getByRole("alert")).toHaveText("Monitor is busy.");
+  await expect(page.getByRole("alert")).toBeInViewport();
   await expect(card(page, "Web").getByRole("button", { name: "Pause" })).toBeEnabled();
+});
+
+test("a rejected new monitor is reported beside the form", async ({ page }) => {
+  await open(page, { "POST /monitors": { status: 400, error: "That address is not allowed." } });
+  await page.getByRole("button", { name: "Start monitoring" }).click();
+  await expect(page.getByRole("region", { name: "Add a monitor" }).getByRole("alert")).toHaveText("That address is not allowed.");
 });
 
 test("diagnostics offer only the checks that fit the monitor", async ({ page }) => {

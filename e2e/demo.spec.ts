@@ -23,6 +23,13 @@ test("says the data is made up and shows monitors in different states", async ({
   await expect(card(page, "Shop website").locator(".history-point")).toHaveCount(30);
 });
 
+for (const [device, viewport] of [["desktop", { width: 1280, height: 720 }], ["phone", { width: 375, height: 812 }]] as const) {
+  test(`shows a monitor on the first screen of a ${device}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await expect(page.locator(".card .card-top").first()).toBeInViewport({ ratio: 1 });
+  });
+}
+
 test("runs the real analysis rules on the sample data", async ({ page }) => {
   const analysis = page.locator("section.analysis");
   await expect(analysis).toContainText("1 monitor(s) have critical evidence.");
@@ -41,6 +48,8 @@ test("lets a visitor add, pause and delete a monitor", async ({ page }) => {
   await page.getByLabel("Monitor name").fill("My site");
   await page.getByRole("button", { name: "Start monitoring" }).click();
   await expect(card(page, "My site")).toContainText("Up");
+  await expect(card(page, "My site")).toBeInViewport({ ratio: 1 });
+  await expect(card(page, "My site")).toBeFocused();
   await card(page, "My site").getByRole("button", { name: "Pause" }).click();
   await expect(card(page, "My site")).toContainText("Paused");
   page.once("dialog", (dialog) => dialog.accept());

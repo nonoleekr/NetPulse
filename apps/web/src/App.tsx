@@ -13,6 +13,8 @@ export function App() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [actionId, setActionId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<{ id: string; message: string } | null>(null);
+  const [createdId, setCreatedId] = useState("");
   const [historyHours, setHistoryHours] = useState("24");
   const [history, setHistory] = useState<Record<string, History>>({});
   const [historyError, setHistoryError] = useState("");
@@ -66,9 +68,17 @@ export function App() {
     },
   });
 
+  // The form sits below the cards, so take the visitor to the one they just added.
+  useEffect(() => {
+    const card = createdId ? document.getElementById(`monitor-${createdId}`) : null;
+    card?.focus({ preventScroll: true });
+    card?.scrollIntoView({ block: "center" });
+  }, [createdId]);
+
   async function updateMonitor(monitor: Monitor, enabled: boolean) {
-    setActionId(monitor.id);
     setError("");
+    setActionId(monitor.id);
+    setActionError(null);
     try {
       await request(`/monitors/${monitor.id}`, {
         method: "PATCH",
@@ -76,8 +86,8 @@ export function App() {
         body: JSON.stringify({ enabled }),
       });
       await loadMonitor(monitor.id);
-    } catch (actionError) {
-      setError(errorMessage(actionError, "Could not update monitor."));
+    } catch (failure) {
+      setActionError({ id: monitor.id, message: errorMessage(failure, "Could not update monitor.") });
     } finally {
       setActionId(null);
     }
@@ -86,6 +96,7 @@ export function App() {
   async function deleteMonitor(monitor: Monitor) {
     if (!window.confirm(`Delete "${monitor.name}" and its history? This cannot be undone.`)) return;
     setActionId(monitor.id);
+    setActionError(null);
     try {
       await request(`/monitors/${monitor.id}`, { method: "DELETE" });
       deletedIds.current.add(monitor.id);
@@ -95,8 +106,8 @@ export function App() {
         delete next[monitor.id];
         return next;
       });
-    } catch (actionError) {
-      setError(errorMessage(actionError, "Could not delete monitor."));
+    } catch (failure) {
+      setActionError({ id: monitor.id, message: errorMessage(failure, "Could not delete monitor.") });
     } finally {
       setActionId(null);
     }
@@ -112,16 +123,11 @@ export function App() {
         <span className="status-dot" aria-hidden="true" />{connectionStatus === "live" ? "Live updates" : connectionStatus === "reconnecting" ? "Reconnecting" : "Offline"}
       </span>
     </header>
-    <AddMonitor onCreated={load} onError={setError}>
-      {error && <p className="error" role="alert">{error}</p>}
-    </AddMonitor>
-    <Diagnostics monitors={monitors} />
-    <Analysis />
-    {!isDemo && <Agents monitors={monitors} onMonitorsChanged={load} />}
     <div className="content-heading"><div><p className="section-kicker">Fleet view</p><h2>Monitors</h2></div><span className="muted">{monitors.length} configured</span></div>
+    {error && <p className="error" role="alert">{error}</p>}
     <section className="grid" aria-live="polite">
       {loading && <div className="empty"><strong>Loading monitors…</strong><span>Connecting to the local API.</span></div>}
-      {!loading && !monitors.length && <div className="empty"><strong>No monitors yet</strong><span>Add a real HTTP, TCP, or ICMP target above to begin collecting measurements.</span></div>}
+      {!loading && !monitors.length && <div className="empty"><strong>No monitors yet</strong><span>Add a real HTTP, TCP, or ICMP target below to begin collecting measurements.</span></div>}
       {!loading && monitors.map((monitor) => <MonitorCard
         key={monitor.id}
         monitor={monitor}
@@ -129,10 +135,15 @@ export function App() {
         historyHours={historyHours}
         historyError={historyError}
         busy={actionId === monitor.id}
+        actionError={actionError?.id === monitor.id ? actionError.message : ""}
         onHistoryHoursChange={setHistoryHours}
         onToggle={() => void updateMonitor(monitor, !monitor.enabled)}
         onDelete={() => void deleteMonitor(monitor)}
       />)}
     </section>
+    <AddMonitor onCreated={async (monitorId) => { setError(""); await load(); setCreatedId(monitorId); }} />
+    <Diagnostics monitors={monitors} />
+    <Analysis />
+    {!isDemo && <Agents monitors={monitors} onMonitorsChanged={load} />}
   </main>;
 }
