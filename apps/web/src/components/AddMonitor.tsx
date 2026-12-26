@@ -1,32 +1,33 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent } from "react";
 import { errorMessage, request } from "../api";
 import type { Monitor } from "../types";
 
-type Props = { onCreated: () => Promise<unknown>; onError: (message: string) => void; children?: ReactNode };
+type Props = { onCreated: (monitorId: string) => Promise<unknown> };
 
-export function AddMonitor({ onCreated, onError, children }: Props) {
+export function AddMonitor({ onCreated }: Props) {
   const [name, setName] = useState("Local test");
   const [url, setUrl] = useState("https://example.com");
   const [kind, setKind] = useState<Monitor["kind"]>("HTTP");
   const [host, setHost] = useState("example.com");
   const [port, setPort] = useState("443");
   const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
 
   async function addMonitor(event: FormEvent) {
     event.preventDefault();
-    onError("");
+    setError("");
     setSubmitting(true);
     try {
-      await request<Monitor>("/monitors", {
+      const monitor = await request<Monitor>("/monitors", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(kind === "HTTP"
           ? { name, kind, url, intervalSeconds: 30, timeoutMs: 5000 }
           : { name, kind, host, ...(kind === "TCP" ? { port: Number(port) } : {}), intervalSeconds: 30, timeoutMs: 5000 }),
       });
-      await onCreated();
+      await onCreated(monitor.id);
     } catch (submitError) {
-      onError(errorMessage(submitError, "Could not create monitor."));
+      setError(errorMessage(submitError, "Could not create monitor."));
     } finally {
       setSubmitting(false);
     }
@@ -41,6 +42,6 @@ export function AddMonitor({ onCreated, onError, children }: Props) {
       {kind === "TCP" && <label>TCP port<input aria-label="TCP port" required type="number" min="1" max="65535" value={port} onChange={(e) => setPort(e.target.value)} /></label>}
       <button type="submit" disabled={submitting}>{submitting ? "Starting…" : "Start monitoring"}</button>
     </form>
-    {children}
+    {error && <p className="error" role="alert">{error}</p>}
   </section>;
 }
